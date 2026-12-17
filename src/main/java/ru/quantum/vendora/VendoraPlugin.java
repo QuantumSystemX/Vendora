@@ -17,7 +17,7 @@ import java.io.File;
 import java.io.IOException;
 import java.util.*;
 
-public final class VendoraPlugin extends JavaPlugin implements Listener, CommandExecutor {
+public final class VendoraPlugin extends JavaPlugin implements Listener, CommandExecutor, TabCompleter {
     private Economy economy;
     private final Map<String, ShopItem> items = new LinkedHashMap<>();
     private String prefix;
@@ -28,7 +28,9 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         saveDefaultConfig();
         saveResource("items.yml", false);
         reloadShop();
-        Objects.requireNonNull(getCommand("seller"), "seller command missing").setExecutor(this);
+        PluginCommand sellerCommand = Objects.requireNonNull(getCommand("seller"), "seller command missing");
+        sellerCommand.setExecutor(this);
+        sellerCommand.setTabCompleter(this);
         Bukkit.getPluginManager().registerEvents(this, this);
         setupEconomy();
         Bukkit.getScheduler().runTaskTimer(this, this::processAutomaticRestocks, 20L * 60L, 20L * 60L);
@@ -158,6 +160,58 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
             default -> sender.sendMessage(color("&e/seller &7| &e/seller reload &7| &e/seller info &7| &e/seller restock <id> <кол-во> &7| &e/seller setprice <id> <цена>"));
         }
         return true;
+    }
+
+
+    @Override public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
+        List<String> suggestions = new ArrayList<>();
+        boolean admin = sender.hasPermission("vendora.admin");
+
+        if (args.length == 1) {
+            suggestions.add("open");
+            if (admin) {
+                suggestions.add("reload");
+                suggestions.add("info");
+                suggestions.add("restock");
+                suggestions.add("setprice");
+            }
+            return filterSuggestions(args[0], suggestions);
+        }
+
+        if (!admin) return Collections.emptyList();
+
+        String subcommand = args[0].toLowerCase(Locale.ROOT);
+        if (args.length == 2 && (subcommand.equals("restock") || subcommand.equals("setprice"))) {
+            for (ShopItem item : items.values()) {
+                if (subcommand.equals("restock") && !item.limited) continue;
+                suggestions.add(item.id);
+            }
+            return filterSuggestions(args[1], suggestions);
+        }
+
+        if (args.length == 3 && subcommand.equals("restock")) {
+            ShopItem item = items.get(args[1].toLowerCase(Locale.ROOT));
+            if (item != null && item.limited) suggestions.add(String.valueOf(item.stock));
+            return filterSuggestions(args[2], suggestions);
+        }
+
+        if (args.length == 3 && subcommand.equals("setprice")) {
+            ShopItem item = items.get(args[1].toLowerCase(Locale.ROOT));
+            if (item != null) suggestions.add(money(item.price));
+            return filterSuggestions(args[2], suggestions);
+        }
+
+        return Collections.emptyList();
+    }
+
+    private List<String> filterSuggestions(String input, List<String> candidates) {
+        String prefix = input == null ? "" : input.toLowerCase(Locale.ROOT);
+        List<String> matches = new ArrayList<>();
+        for (String candidate : candidates) {
+            if (candidate.toLowerCase(Locale.ROOT).startsWith(prefix)) matches.add(candidate);
+        }
+        matches.sort(String.CASE_INSENSITIVE_ORDER);
+        return matches;
     }
 
     private Integer positiveInt(String value) {

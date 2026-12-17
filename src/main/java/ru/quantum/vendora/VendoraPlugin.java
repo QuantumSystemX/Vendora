@@ -176,31 +176,46 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         Inventory inv = Bukkit.createInventory(new ShopHolder(displayedItems), 54,
             color(getConfig().getString("settings.title", "&8Скупщик предметов")));
 
-        ItemStack frame = menuButton(Material.GRAY_STAINED_GLASS_PANE, " ", Collections.emptyList());
-        // PrimeSeller-Fork-inspired six-row frame: dark glass border, centered header and footer controls.
-        for (int slot = 0; slot < 9; slot++) inv.setItem(slot, frame);
-        for (int row = 1; row < 5; row++) {
-            inv.setItem(row * 9, frame);
-            inv.setItem(row * 9 + 8, frame);
+        // Alternating purple/pink glass frame and a colored divider between the two stock types.
+        Material purple = Material.PURPLE_STAINED_GLASS_PANE;
+        Material pink = Material.MAGENTA_STAINED_GLASS_PANE;
+        for (int slot = 0; slot < 9; slot++) {
+            inv.setItem(slot, menuButton(slot % 2 == 0 ? purple : pink, " ", Collections.emptyList()));
+            inv.setItem(45 + slot, menuButton(slot % 2 == 0 ? pink : purple, " ", Collections.emptyList()));
         }
-        for (int slot = 45; slot < 54; slot++) inv.setItem(slot, frame);
+        for (int row = 1; row < 5; row++) {
+            inv.setItem(row * 9, menuButton(pink, " ", Collections.emptyList()));
+            inv.setItem(row * 9 + 8, menuButton(purple, " ", Collections.emptyList()));
+            inv.setItem(row * 9 + 4, menuButton(row % 2 == 0 ? purple : pink, " ", Collections.emptyList()));
+        }
 
-        inv.setItem(4, menuButton(Material.CHEST, "&d&lСкупщик предметов",
-            Arrays.asList("&7Сдай свои предметы и получи", "&7деньги на игровой баланс.")));
+        inv.setItem(4, menuButton(Material.CHEST, "&d&lVENDORA",
+            Arrays.asList("&7Сдай предметы и получи деньги", "&7на игровой баланс.")));
+        inv.setItem(20, menuButton(Material.PURPLE_STAINED_GLASS_PANE, "&5&lЛИМИТИРОВАННЫЕ",
+            Arrays.asList("&7Товары с ограниченным запасом", "&7и автоматическим пополнением.")));
+        inv.setItem(24, menuButton(Material.MAGENTA_STAINED_GLASS_PANE, "&d&lБЕЗЛИМИТНЫЕ",
+            Arrays.asList("&7Товары, которые принимаются", "&7без ограничения по количеству.")));
+
+        inv.setItem(45, menuButton(Material.RED_STAINED_GLASS_PANE, "&cЗакрыть", List.of("&7Закрыть меню")));
         inv.setItem(49, menuButton(Material.HOPPER, "&a&lСдать всё",
             Arrays.asList("&7Продать все доступные товары", "&7из твоего инвентаря.", "", "&eНажми, чтобы продать.")));
         inv.setItem(50, menuButton(Material.BOOK, "&b&lКак продавать?",
             Arrays.asList("&7ЛКМ по товару — продать 1 шт.", "&7ПКМ — продать до стака.", "&7Shift + ЛКМ — продать всё", "&7количество этого товара.")));
-        inv.setItem(45, menuButton(Material.RED_STAINED_GLASS_PANE, "&cЗакрыть", List.of("&7Закрыть меню")));
         inv.setItem(53, menuButton(Material.RED_STAINED_GLASS_PANE, "&cЗакрыть", List.of("&7Закрыть меню")));
 
-        int[] slots = {10,11,12,13,14,15,16,19,20,21,22,23,24,25,28,29,30,31,32,33,34,37,38,39,40,41,42,43};
-        int index = 0;
+        int[] limitedSlots = {10,11,12,19,20,21,28,29,30,37,38,39};
+        int[] unlimitedSlots = {14,15,16,23,24,25,32,33,34,41,42,43};
+        int li = 0, ui = 0;
         for (ShopItem item : items.values()) {
-            if (index >= slots.length) break;
-            int slot = slots[index++];
-            displayedItems.put(slot, item);
-            inv.setItem(slot, icon(item));
+            if (item.limited && li < limitedSlots.length) {
+                int slot = limitedSlots[li++];
+                displayedItems.put(slot, item);
+                inv.setItem(slot, icon(item));
+            } else if (!item.limited && ui < unlimitedSlots.length) {
+                int slot = unlimitedSlots[ui++];
+                displayedItems.put(slot, item);
+                inv.setItem(slot, icon(item));
+            }
         }
         player.openInventory(inv);
     }

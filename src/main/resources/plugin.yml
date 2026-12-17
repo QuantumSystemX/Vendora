@@ -4,10 +4,10 @@ main: ru.quantum.vendora.VendoraPlugin
 api-version: '1.21'
 softdepend: [Vault]
 commands:
-  vendora:
-    description: Управление магазином Vendora
-    usage: /vendora <open|reload|info|restock|setprice>
-    aliases: [seller]
+  seller:
+    description: Открыть скупщика и управлять им
+    usage: /seller
+    aliases: [vendora]
 permissions:
   vendora.admin:
     default: op

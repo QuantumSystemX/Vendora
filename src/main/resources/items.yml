@@ -1,0 +1,28 @@
+items:
+  stone:
+    material: STONE
+    name: "&fКамень"
+    category: blocks
+    type: UNLIMITED
+    buy: { enabled: true, price: 2.0 }
+    sell: { enabled: true, price: 0.5 }
+    stock: -1
+    max-per-transaction: 64
+  diamond:
+    material: DIAMOND
+    name: "&bАлмаз"
+    category: resources
+    type: LIMITED
+    buy: { enabled: true, price: 250.0 }
+    sell: { enabled: true, price: 100.0 }
+    stock: 32
+    max-per-transaction: 16
+  golden_apple:
+    material: GOLDEN_APPLE
+    name: "&6Золотое яблоко"
+    category: food
+    type: LIMITED
+    buy: { enabled: true, price: 150.0 }
+    sell: { enabled: false, price: 0.0 }
+    stock: 12
+    max-per-transaction: 8

@@ -1,0 +1,23 @@
+settings:
+  title: "&8Магазин"
+  rows: 6
+  currency-symbol: "$"
+  filler:
+    enabled: true
+    material: BLACK_STAINED_GLASS_PANE
+    name: " "
+messages:
+  prefix: "&8[&bVendora&8] "
+  no-permission: "&cНедостаточно прав."
+  player-only: "&cЭта команда доступна только игроку."
+  economy-missing: "&cЭкономика не подключена. Установи Vault и совместимый economy-плагин."
+  reloaded: "&aКонфигурация Vendora перезагружена."
+  bought: "&aПокупка: &f{item} &7×{amount} &aза &f{price}{currency}"
+  sold: "&aПродажа: &f{item} &7×{amount} &aза &f{price}{currency}"
+  not-enough-money: "&cНедостаточно средств."
+  not-enough-items: "&cУ тебя недостаточно предметов."
+  out-of-stock: "&cТовар закончился."
+  invalid-item: "&cНеизвестный товар."
+  invalid-number: "&cУкажи корректное положительное число."
+  restocked: "&aОстаток товара &f{item} &aустановлен: &f{stock}"
+  price-updated: "&aЦена товара &f{item} &aобновлена: &f{price}"

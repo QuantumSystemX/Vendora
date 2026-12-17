@@ -4,6 +4,7 @@ import net.milkbowl.vault.economy.Economy;
 import org.bukkit.*;
 import org.bukkit.command.*;
 import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.event.*;
 import org.bukkit.event.inventory.InventoryClickEvent;
@@ -11,6 +12,7 @@ import org.bukkit.inventory.*;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.plugin.RegisteredServiceProvider;
 import org.bukkit.plugin.java.JavaPlugin;
+
 import java.io.File;
 import java.io.IOException;
 import java.util.*;
@@ -24,10 +26,10 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         saveDefaultConfig();
         saveResource("items.yml", false);
         reloadShop();
-        Objects.requireNonNull(getCommand("vendora")).setExecutor(this);
+        Objects.requireNonNull(getCommand("vendora"), "vendora command missing").setExecutor(this);
         Bukkit.getPluginManager().registerEvents(this, this);
         setupEconomy();
-        getLogger().info("Vendora enabled; loaded " + items.size() + " items.");
+        getLogger().info("Vendora enabled; loaded " + items.size() + " buyback items.");
     }
 
     private boolean setupEconomy() {
@@ -41,18 +43,26 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         reloadConfig();
         prefix = color(getConfig().getString("messages.prefix", "&8[&bVendora&8] "));
         items.clear();
-        var yaml = org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(new File(getDataFolder(), "items.yml"));
+        File file = new File(getDataFolder(), "items.yml");
+        YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
         ConfigurationSection section = yaml.getConfigurationSection("items");
         if (section == null) return;
         for (String id : section.getKeys(false)) {
             ConfigurationSection s = section.getConfigurationSection(id);
             if (s == null) continue;
             Material material = Material.matchMaterial(s.getString("material", ""));
-            if (material == null || !material.isItem()) { getLogger().warning("Invalid material: " + id); continue; }
-            boolean limited = s.getString("type", "UNLIMITED").equalsIgnoreCase("LIMITED");
-            items.put(id.toLowerCase(Locale.ROOT), new ShopItem(id, material, color(s.getString("name", id)),
-                s.getString("category", "other"), limited, s.getBoolean("buy.enabled", true), s.getDouble("buy.price"),
-                s.getBoolean("sell.enabled", false), s.getDouble("sell.price"), s.getInt("stock", -1),
+            if (material == null || !material.isItem()) { getLogger().warning("Invalid material for item: " + id); continue; }
+            String type = s.getString("type", "UNLIMITED");
+            boolean limited = type.equalsIgnoreCase("LIMITED");
+            if (!limited && !type.equalsIgnoreCase("UNLIMITED")) {
+                getLogger().warning("Unknown type for " + id + "; expected LIMITED or UNLIMITED."); continue;
+            }
+            double price = s.getDouble("sell.price", -1);
+            if (!Double.isFinite(price) || price < 0) { getLogger().warning("Invalid sell.price for " + id); continue; }
+            items.put(id.toLowerCase(Locale.ROOT), new ShopItem(id, material,
+                color(s.getString("name", id)), s.getString("category", "other"),
+                s.getBoolean("sell.enabled", true), price, limited,
+                Math.max(0, s.getInt("stock", 0)),
                 Math.max(1, s.getInt("max-per-transaction", 64))));
         }
     }
@@ -76,24 +86,23 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
                 if (args.length < 3) { sender.sendMessage(color("&c/vendora restock <id> <количество>")); return true; }
                 ShopItem item = items.get(args[1].toLowerCase(Locale.ROOT)); Integer n = positiveInt(args[2]);
                 if (item == null) { sender.sendMessage(msg("invalid-item")); return true; }
+                if (!item.limited) { sender.sendMessage(msg("unlimited-item")); return true; }
                 if (n == null) { sender.sendMessage(msg("invalid-number")); return true; }
                 item.stock = n; saveItem(item, "stock", n);
                 sender.sendMessage(msg("restocked").replace("{item}", item.id).replace("{stock}", String.valueOf(n)));
             }
             case "setprice" -> {
-                if (args.length < 4) { sender.sendMessage(color("&c/vendora setprice <id> <buy|sell> <цена>")); return true; }
+                if (args.length < 3) { sender.sendMessage(color("&c/vendora setprice <id> <цена>")); return true; }
                 ShopItem item = items.get(args[1].toLowerCase(Locale.ROOT));
                 if (item == null) { sender.sendMessage(msg("invalid-item")); return true; }
                 try {
-                    double price = Double.parseDouble(args[3]);
+                    double price = Double.parseDouble(args[2]);
                     if (!Double.isFinite(price) || price < 0) throw new NumberFormatException();
-                    if (args[2].equalsIgnoreCase("buy")) { item.buyPrice = price; saveItem(item, "buy.price", price); }
-                    else if (args[2].equalsIgnoreCase("sell")) { item.sellPrice = price; saveItem(item, "sell.price", price); }
-                    else { sender.sendMessage(color("&cУкажи buy или sell.")); return true; }
+                    item.price = price; saveItem(item, "sell.price", price);
                     sender.sendMessage(msg("price-updated").replace("{item}", item.id).replace("{price}", money(price)));
                 } catch (NumberFormatException e) { sender.sendMessage(msg("invalid-number")); }
             }
-            default -> sender.sendMessage(color("&e/vendora open &7| &e/vendora reload &7| &e/vendora info &7| &e/vendora restock <id> <кол-во> &7| &e/vendora setprice <id> <buy|sell> <цена>"));
+            default -> sender.sendMessage(color("&e/vendora open &7| &e/vendora reload &7| &e/vendora info &7| &e/vendora restock <id> <кол-во> &7| &e/vendora setprice <id> <цена>"));
         }
         return true;
     }
@@ -101,24 +110,29 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
     private Integer positiveInt(String value) {
         try { int n = Integer.parseInt(value); return n > 0 ? n : null; } catch (NumberFormatException e) { return null; }
     }
+
     private void saveItem(ShopItem item, String path, Object value) {
-        var yaml = org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(new File(getDataFolder(), "items.yml"));
+        File file = new File(getDataFolder(), "items.yml");
+        YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
         yaml.set("items." + item.id + "." + path, value);
-        try { yaml.save(new File(getDataFolder(), "items.yml")); } catch (IOException e) { getLogger().severe("Save failed: " + e.getMessage()); }
+        try { yaml.save(file); } catch (IOException e) { getLogger().severe("Could not save items.yml: " + e.getMessage()); }
     }
 
     private void openShop(Player player) {
         int rows = Math.max(1, Math.min(6, getConfig().getInt("settings.rows", 6)));
-        Inventory inv = Bukkit.createInventory(new ShopHolder(), rows * 9, color(getConfig().getString("settings.title", "&8Магазин")));
+        Inventory inv = Bukkit.createInventory(new ShopHolder(), rows * 9, color(getConfig().getString("settings.title", "&8Скупщик")));
         if (getConfig().getBoolean("settings.filler.enabled", true)) {
             Material mat = Material.matchMaterial(getConfig().getString("settings.filler.material", "BLACK_STAINED_GLASS_PANE"));
             if (mat == null || !mat.isItem()) mat = Material.BLACK_STAINED_GLASS_PANE;
             ItemStack pane = new ItemStack(mat); ItemMeta meta = pane.getItemMeta();
             if (meta != null) { meta.setDisplayName(color(getConfig().getString("settings.filler.name", " "))); pane.setItemMeta(meta); }
-            for (int i=0; i<inv.getSize(); i++) inv.setItem(i, pane);
+            for (int i = 0; i < inv.getSize(); i++) inv.setItem(i, pane);
         }
-        int slot=0;
-        for (ShopItem item : items.values()) { if (slot >= inv.getSize()) break; inv.setItem(slot++, icon(item)); }
+        int slot = 0;
+        for (ShopItem item : items.values()) {
+            if (slot >= inv.getSize()) break;
+            inv.setItem(slot++, icon(item));
+        }
         player.openInventory(inv);
     }
 
@@ -129,10 +143,9 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
             List<String> lore = new ArrayList<>();
             lore.add(color("&7Категория: &f" + item.category));
             lore.add(color("&7Тип: " + (item.limited ? "&eLIMITED" : "&aUNLIMITED")));
-            if (item.buyEnabled) lore.add(color("&aКупить: &f" + money(item.buyPrice) + getConfig().getString("settings.currency-symbol", "$")));
-            if (item.sellEnabled) lore.add(color("&cПродать: &f" + money(item.sellPrice) + getConfig().getString("settings.currency-symbol", "$")));
-            lore.add(color(item.limited ? "&7Остаток: &f" + Math.max(0, item.stock) : "&7Остаток: &a∞"));
-            lore.add(color("&8ЛКМ — купить | ПКМ — продать"));
+            lore.add(color("&7Цена скупки за 1 шт.: &a" + money(item.price) + getConfig().getString("settings.currency-symbol", "$")));
+            lore.add(color(item.limited ? "&7Остаток лимита: &f" + item.stock : "&7Приём: &aбез ограничения"));
+            lore.add(color("&8ЛКМ — сдать 1 | ПКМ — сдать максимум"));
             meta.setLore(lore); stack.setItemMeta(meta);
         }
         return stack;
@@ -146,50 +159,64 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         List<ShopItem> list = new ArrayList<>(items.values());
         if (slot < 0 || slot >= list.size()) return;
         ShopItem item = list.get(slot);
+        if (!item.enabled) { send(player, "item-disabled"); return; }
         if (economy == null) { send(player, "economy-missing"); return; }
-        int amount = Math.min(item.maxPerTransaction, item.material.getMaxStackSize());
-        if (event.isLeftClick()) buy(player, item, amount);
-        else if (event.isRightClick()) sell(player, item, amount);
+        int requested = event.isRightClick() ? item.maxPerTransaction : 1;
+        sell(player, item, requested);
         player.updateInventory();
     }
 
-    private void buy(Player p, ShopItem item, int amount) {
-        if (!item.buyEnabled) return;
-        if (item.limited && item.stock < amount) { send(p, "out-of-stock"); return; }
-        double total = item.buyPrice * amount;
-        if (!economy.has(p, total)) { send(p, "not-enough-money"); return; }
-        if (p.getInventory().firstEmpty() == -1) { p.sendMessage(prefix + color("&cОсвободи место в инвентаре.")); return; }
-        if (!economy.withdrawPlayer(p, total).transactionSuccess()) { send(p, "not-enough-money"); return; }
-        Map<Integer, ItemStack> overflow = p.getInventory().addItem(new ItemStack(item.material, amount));
-        if (!overflow.isEmpty()) { economy.depositPlayer(p, total); return; }
-        if (item.limited) { item.stock -= amount; saveItem(item, "stock", item.stock); }
-        p.sendMessage(msg("bought").replace("{item}", item.name).replace("{amount}", ""+amount).replace("{price}", money(total)).replace("{currency}", getConfig().getString("settings.currency-symbol", "$")));
-    }
+    private void sell(Player player, ShopItem item, int requested) {
+        int available = 0;
+        for (ItemStack stack : player.getInventory().getStorageContents())
+            if (stack != null && stack.getType() == item.material) available += stack.getAmount();
+        int amount = Math.min(requested, available);
+        if (item.limited) amount = Math.min(amount, item.stock);
+        if (amount <= 0) { send(player, item.limited && item.stock <= 0 ? "out-of-stock" : "not-enough-items"); return; }
 
-    private void sell(Player p, ShopItem item, int amount) {
-        if (!item.sellEnabled) return;
-        int have=0;
-        for (ItemStack stack : p.getInventory().getStorageContents()) if (stack != null && stack.getType()==item.material) have += stack.getAmount();
-        if (have < amount) { send(p, "not-enough-items"); return; }
-        double total=item.sellPrice*amount;
-        if (!economy.depositPlayer(p,total).transactionSuccess()) { send(p,"not-enough-money"); return; }
-        int left=amount;
-        for (int i=0; i< p.getInventory().getStorageContents().length && left>0; i++) {
-            ItemStack stack=p.getInventory().getItem(i);
-            if (stack==null || stack.getType()!=item.material) continue;
-            int take=Math.min(left,stack.getAmount()); stack.setAmount(stack.getAmount()-take);
-            if (stack.getAmount()<=0) p.getInventory().setItem(i,null);
-            left-=take;
+        double total = item.price * amount;
+        if (!Double.isFinite(total) || total < 0) { send(player, "transaction-error"); return; }
+        if (!removeItems(player, item.material, amount)) { send(player, "transaction-error"); return; }
+        if (!economy.depositPlayer(player, total).transactionSuccess()) {
+            Map<Integer, ItemStack> overflow = player.getInventory().addItem(new ItemStack(item.material, amount));
+            if (!overflow.isEmpty()) for (ItemStack stack : overflow.values()) player.getWorld().dropItemNaturally(player.getLocation(), stack);
+            send(player, "transaction-error"); return;
         }
-        p.sendMessage(msg("sold").replace("{item}",item.name).replace("{amount}",""+amount).replace("{price}",money(total)).replace("{currency}",getConfig().getString("settings.currency-symbol","$")));
+        if (item.limited) { item.stock -= amount; saveItem(item, "stock", item.stock); }
+        player.sendMessage(msg("sold").replace("{item}", item.name).replace("{amount}", String.valueOf(amount))
+            .replace("{price}", money(total)).replace("{currency}", getConfig().getString("settings.currency-symbol", "$")));
     }
 
-    private static final class ShopHolder implements InventoryHolder { public Inventory getInventory() { return null; } }
+    private boolean removeItems(Player player, Material material, int amount) {
+        int remaining = amount;
+        for (int slot = 0; slot <  storageSize(player); slot++) {
+            ItemStack stack = player.getInventory().getItem(slot);
+            if (stack == null || stack.getType() != material) continue;
+            int take = Math.min(remaining, stack.getAmount());
+            if (take == stack.getAmount()) player.getInventory().setItem(slot, null);
+            else stack.setAmount(stack.getAmount() - take);
+            remaining -= take;
+            if (remaining == 0) return true;
+        }
+        return false;
+    }
+
+    private int storageSize(Player player) { return player.getInventory().getStorageContents().length; }
+
+    private static final class ShopHolder implements InventoryHolder {
+        @Override public Inventory getInventory() { return null; }
+    }
     private static final class ShopItem {
-        final String id,name,category; final Material material; final boolean limited,buyEnabled,sellEnabled; final int maxPerTransaction;
-        double buyPrice,sellPrice; int stock;
-        ShopItem(String id,Material material,String name,String category,boolean limited,boolean buyEnabled,double buyPrice,boolean sellEnabled,double sellPrice,int stock,int max) {
-            this.id=id;this.material=material;this.name=name;this.category=category;this.limited=limited;this.buyEnabled=buyEnabled;this.buyPrice=buyPrice;this.sellEnabled=sellEnabled;this.sellPrice=sellPrice;this.stock=stock;this.maxPerTransaction=max;
+        final String id, name, category;
+        final Material material;
+        final boolean enabled, limited;
+        final int maxPerTransaction;
+        double price;
+        int stock;
+        ShopItem(String id, Material material, String name, String category, boolean enabled, double price,
+                 boolean limited, int stock, int maxPerTransaction) {
+            this.id=id; this.material=material; this.name=name; this.category=category; this.enabled=enabled;
+            this.price=price; this.limited=limited; this.stock=stock; this.maxPerTransaction=maxPerTransaction;
         }
     }
 }

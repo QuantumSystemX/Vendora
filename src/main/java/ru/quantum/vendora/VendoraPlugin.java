@@ -172,51 +172,72 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
     }
 
     private void openShop(Player player) {
+        openShop(player, 0);
+    }
+
+    private void openShop(Player player, int requestedPage) {
+        List<ShopItem> limitedItems = new ArrayList<>();
+        List<ShopItem> unlimitedItems = new ArrayList<>();
+        for (ShopItem item : items.values()) {
+            if (item.limited) limitedItems.add(item);
+            else unlimitedItems.add(item);
+        }
+
+        int pageCount = Math.max(1, (Math.max(limitedItems.size(), unlimitedItems.size()) + 8) / 9);
+        int page = Math.max(0, Math.min(requestedPage, pageCount - 1));
         Map<Integer, ShopItem> displayedItems = new LinkedHashMap<>();
-        Inventory inv = Bukkit.createInventory(new ShopHolder(displayedItems), 54,
+        Inventory inv = Bukkit.createInventory(new ShopHolder(displayedItems, page), 54,
             color(getConfig().getString("settings.title", "&8Скупщик предметов")));
 
-        // Alternating purple/pink glass frame and a colored divider between the two stock types.
         Material purple = Material.PURPLE_STAINED_GLASS_PANE;
         Material pink = Material.MAGENTA_STAINED_GLASS_PANE;
+
+        // Outer frame: alternating purple and pink stained glass.
         for (int slot = 0; slot < 9; slot++) {
             inv.setItem(slot, menuButton(slot % 2 == 0 ? purple : pink, " ", Collections.emptyList()));
             inv.setItem(45 + slot, menuButton(slot % 2 == 0 ? pink : purple, " ", Collections.emptyList()));
         }
-        for (int row = 1; row < 5; row++) {
-            inv.setItem(row * 9, menuButton(pink, " ", Collections.emptyList()));
-            inv.setItem(row * 9 + 8, menuButton(purple, " ", Collections.emptyList()));
-            inv.setItem(row * 9 + 4, menuButton(row % 2 == 0 ? purple : pink, " ", Collections.emptyList()));
+        // Side borders and the vertical divider separate LIMITED from UNLIMITED.
+        for (int row = 1; row <= 4; row++) {
+            inv.setItem(row * 9, menuButton(row % 2 == 0 ? purple : pink, " ", Collections.emptyList()));
+            inv.setItem(row * 9 + 8, menuButton(row % 2 == 0 ? pink : purple, " ", Collections.emptyList()));
+            inv.setItem(row * 9 + 4, menuButton(row % 2 == 0 ? pink : purple, " ", Collections.emptyList()));
         }
+        inv.setItem(49, menuButton(pink, " ", Collections.emptyList()));
 
-        inv.setItem(4, menuButton(Material.CHEST, "&d&lVENDORA",
-            Arrays.asList("&7Сдай предметы и получи деньги", "&7на игровой баланс.")));
-        inv.setItem(20, menuButton(Material.PURPLE_STAINED_GLASS_PANE, "&5&lЛИМИТИРОВАННЫЕ",
-            Arrays.asList("&7Товары с ограниченным запасом", "&7и автоматическим пополнением.")));
-        inv.setItem(24, menuButton(Material.MAGENTA_STAINED_GLASS_PANE, "&d&lБЕЗЛИМИТНЫЕ",
-            Arrays.asList("&7Товары, которые принимаются", "&7без ограничения по количеству.")));
+        inv.setItem(11, menuButton(Material.AMETHYST_SHARD, "&5&lLIMITED",
+            Arrays.asList("&7ЛЕВЫЙ СЕКТОР", "&7Товары с ограниченным запасом.", "&7Всего товаров: &f" + limitedItems.size())));
+        inv.setItem(15, menuButton(Material.NETHER_STAR, "&d&lUNLIMITED",
+            Arrays.asList("&7ПРАВЫЙ СЕКТОР", "&7Приём без ограничения количества.", "&7Всего товаров: &f" + unlimitedItems.size())));
 
-        inv.setItem(45, menuButton(Material.RED_STAINED_GLASS_PANE, "&cЗакрыть", List.of("&7Закрыть меню")));
-        inv.setItem(49, menuButton(Material.HOPPER, "&a&lСдать всё",
-            Arrays.asList("&7Продать все доступные товары", "&7из твоего инвентаря.", "", "&eНажми, чтобы продать.")));
-        inv.setItem(50, menuButton(Material.BOOK, "&b&lКак продавать?",
-            Arrays.asList("&7ЛКМ по товару — продать 1 шт.", "&7ПКМ — продать до стака.", "&7Shift + ЛКМ — продать всё", "&7количество этого товара.")));
-        inv.setItem(53, menuButton(Material.RED_STAINED_GLASS_PANE, "&cЗакрыть", List.of("&7Закрыть меню")));
-
-        int[] limitedSlots = {10,11,12,19,20,21,28,29,30,37,38,39};
-        int[] unlimitedSlots = {14,15,16,23,24,25,32,33,34,41,42,43};
-        int li = 0, ui = 0;
-        for (ShopItem item : items.values()) {
-            if (item.limited && li < limitedSlots.length) {
-                int slot = limitedSlots[li++];
-                displayedItems.put(slot, item);
-                inv.setItem(slot, icon(item));
-            } else if (!item.limited && ui < unlimitedSlots.length) {
-                int slot = unlimitedSlots[ui++];
-                displayedItems.put(slot, item);
-                inv.setItem(slot, icon(item));
+        int[] limitedSlots = {19, 20, 21, 28, 29, 30, 37, 38, 39};
+        int[] unlimitedSlots = {23, 24, 25, 32, 33, 34, 41, 42, 43};
+        int start = page * 9;
+        for (int i = 0; i < 9; i++) {
+            int index = start + i;
+            if (index < limitedItems.size()) {
+                ShopItem item = limitedItems.get(index);
+                displayedItems.put(limitedSlots[i], item);
+                inv.setItem(limitedSlots[i], icon(item));
+            }
+            if (index < unlimitedItems.size()) {
+                ShopItem item = unlimitedItems.get(index);
+                displayedItems.put(unlimitedSlots[i], item);
+                inv.setItem(unlimitedSlots[i], icon(item));
             }
         }
+
+        inv.setItem(45, menuButton(pink, "&cЗакрыть", List.of("&7Закрыть меню")));
+        inv.setItem(46, menuButton(Material.ARROW, "&eПредыдущая страница", List.of("&7Страница " + Math.max(1, page) + " из " + pageCount)));
+        inv.setItem(47, menuButton(Material.HOPPER, "&a&lСдать всё",
+            Arrays.asList("&7Продать все доступные товары", "&7из твоего инвентаря.", "", "&eНажми, чтобы продать.")));
+        inv.setItem(48, menuButton(Material.BOOK, "&b&lКак продавать?",
+            Arrays.asList("&7ЛКМ по товару — продать 1 шт.", "&7ПКМ — продать до стака.", "&7Shift + ЛКМ — продать всё", "&7количество этого товара.")));
+        inv.setItem(50, menuButton(Material.PAPER, "&dСтраница &f" + (page + 1) + "&7/&f" + pageCount,
+            Arrays.asList("&7Страницы обоих секторов", "&7переключаются одновременно.")));
+        inv.setItem(52, menuButton(Material.ARROW, "&eСледующая страница", List.of("&7Страница " + Math.min(pageCount, page + 2) + " из " + pageCount)));
+        inv.setItem(53, menuButton(purple, "&cЗакрыть", List.of("&7Закрыть меню")));
+
         player.openInventory(inv);
     }
 
@@ -267,15 +288,23 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
             player.closeInventory();
             return;
         }
-        if (slot == 49) {
+        if (slot == 46) {
+            openShop(player, holder.page - 1);
+            return;
+        }
+        if (slot == 52) {
+            openShop(player, holder.page + 1);
+            return;
+        }
+        if (slot == 47) {
             if (economy == null) { send(player, "economy-missing"); return; }
             for (ShopItem item : items.values()) {
                 if (item.enabled) sell(player, item, Integer.MAX_VALUE);
             }
-            openShop(player);
+            openShop(player, holder.page);
             return;
         }
-        if (slot == 50) return;
+        if (slot == 48 || slot == 49 || slot == 50 || slot == 51) return;
 
         ShopItem item = holder.displayedItems.get(slot);
         if (item == null) return;
@@ -287,7 +316,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         else if (event.isRightClick()) requested = item.maxPerTransaction;
         else requested = 1;
         sell(player, item, requested);
-        openShop(player);
+        openShop(player, holder.page);
     }
 
     private void sell(Player player, ShopItem item, int requested) {
@@ -329,7 +358,11 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
 
     private static final class ShopHolder implements InventoryHolder {
         private final Map<Integer, ShopItem> displayedItems;
-        private ShopHolder(Map<Integer, ShopItem> displayedItems) { this.displayedItems = displayedItems; }
+        private final int page;
+        private ShopHolder(Map<Integer, ShopItem> displayedItems, int page) {
+            this.displayedItems = displayedItems;
+            this.page = page;
+        }
         @Override public Inventory getInventory() { return null; }
     }
     private static final class ShopItem {

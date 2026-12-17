@@ -172,51 +172,107 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
     }
 
     private void openShop(Player player) {
-        int rows = Math.max(1, Math.min(6, getConfig().getInt("settings.rows", 6)));
-        Inventory inv = Bukkit.createInventory(new ShopHolder(), rows * 9, color(getConfig().getString("settings.title", "&8Скупщик")));
-        if (getConfig().getBoolean("settings.filler.enabled", true)) {
-            Material mat = Material.matchMaterial(getConfig().getString("settings.filler.material", "BLACK_STAINED_GLASS_PANE"));
-            if (mat == null || !mat.isItem()) mat = Material.BLACK_STAINED_GLASS_PANE;
-            ItemStack pane = new ItemStack(mat); ItemMeta meta = pane.getItemMeta();
-            if (meta != null) { meta.setDisplayName(color(getConfig().getString("settings.filler.name", " "))); pane.setItemMeta(meta); }
-            for (int i = 0; i < inv.getSize(); i++) inv.setItem(i, pane);
+        Map<Integer, ShopItem> displayedItems = new LinkedHashMap<>();
+        Inventory inv = Bukkit.createInventory(new ShopHolder(displayedItems), 54,
+            color(getConfig().getString("settings.title", "&8Скупщик предметов")));
+
+        ItemStack frame = menuButton(Material.GRAY_STAINED_GLASS_PANE, " ", Collections.emptyList());
+        // PrimeSeller-Fork-inspired six-row frame: dark glass border, centered header and footer controls.
+        for (int slot = 0; slot < 9; slot++) inv.setItem(slot, frame);
+        for (int row = 1; row < 5; row++) {
+            inv.setItem(row * 9, frame);
+            inv.setItem(row * 9 + 8, frame);
         }
-        int slot = 0;
+        for (int slot = 45; slot < 54; slot++) inv.setItem(slot, frame);
+
+        inv.setItem(4, menuButton(Material.CHEST, "&d&lСкупщик предметов",
+            Arrays.asList("&7Сдай свои предметы и получи", "&7деньги на игровой баланс.")));
+        inv.setItem(49, menuButton(Material.HOPPER, "&a&lСдать всё",
+            Arrays.asList("&7Продать все доступные товары", "&7из твоего инвентаря.", "", "&eНажми, чтобы продать.")));
+        inv.setItem(50, menuButton(Material.BOOK, "&b&lКак продавать?",
+            Arrays.asList("&7ЛКМ по товару — продать 1 шт.", "&7ПКМ — продать до стака.", "&7Shift + ЛКМ — продать всё", "&7количество этого товара.")));
+        inv.setItem(45, menuButton(Material.RED_STAINED_GLASS_PANE, "&cЗакрыть", List.of("&7Закрыть меню")));
+        inv.setItem(53, menuButton(Material.RED_STAINED_GLASS_PANE, "&cЗакрыть", List.of("&7Закрыть меню")));
+
+        int[] slots = {10,11,12,13,14,15,16,19,20,21,22,23,24,25,28,29,30,31,32,33,34,37,38,39,40,41,42,43};
+        int index = 0;
         for (ShopItem item : items.values()) {
-            if (slot >= inv.getSize()) break;
-            inv.setItem(slot++, icon(item));
+            if (index >= slots.length) break;
+            int slot = slots[index++];
+            displayedItems.put(slot, item);
+            inv.setItem(slot, icon(item));
         }
         player.openInventory(inv);
     }
 
-    private ItemStack icon(ShopItem item) {
-        ItemStack stack = new ItemStack(item.material); ItemMeta meta = stack.getItemMeta();
+    private ItemStack menuButton(Material material, String name, List<String> lore) {
+        ItemStack stack = new ItemStack(material);
+        ItemMeta meta = stack.getItemMeta();
         if (meta != null) {
-            meta.setDisplayName(item.name);
+            meta.setDisplayName(color(name));
+            if (!lore.isEmpty()) {
+                List<String> colored = new ArrayList<>();
+                for (String line : lore) colored.add(color(line));
+                meta.setLore(colored);
+            }
+            stack.setItemMeta(meta);
+        }
+        return stack;
+    }
+
+    private ItemStack icon(ShopItem item) {
+        ItemStack stack = new ItemStack(item.material);
+        ItemMeta meta = stack.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName(color("&f" + item.name));
             List<String> lore = new ArrayList<>();
+            lore.add(color("&8&m----------------"));
             lore.add(color("&7Категория: &f" + item.category));
-            lore.add(color("&7Тип: " + (item.limited ? "&eLIMITED" : "&aUNLIMITED")));
-            lore.add(color("&7Цена скупки за 1 шт.: &a" + money(item.price) + getConfig().getString("settings.currency-symbol", "$")));
-            lore.add(color(item.limited ? "&7Остаток лимита: &f" + item.stock : "&7Приём: &aбез ограничения"));
-            lore.add(color("&8ЛКМ — сдать 1 | ПКМ — сдать максимум"));
-            meta.setLore(lore); stack.setItemMeta(meta);
+            lore.add(color("&7Тип: " + (item.limited ? "&6Ограниченный" : "&aБезлимитный")));
+            lore.add(color("&7Цена за штуку: &a" + money(item.price) + getConfig().getString("settings.currency-symbol", "$")));
+            lore.add(color(item.limited ? "&7Остаток: &e" + item.stock : "&7Остаток: &a∞"));
+            lore.add(color("&8&m----------------"));
+            lore.add(color("&eЛКМ &7— продать 1 шт."));
+            lore.add(color("&eПКМ &7— продать до стака."));
+            lore.add(color("&eShift + ЛКМ &7— продать всё."));
+            meta.setLore(lore);
+            stack.setItemMeta(meta);
         }
         return stack;
     }
 
     @EventHandler public void onInventoryClick(InventoryClickEvent event) {
-        if (!(event.getView().getTopInventory().getHolder() instanceof ShopHolder)) return;
+        if (!(event.getView().getTopInventory().getHolder() instanceof ShopHolder holder)) return;
         event.setCancelled(true);
-        if (!(event.getWhoClicked() instanceof Player player) || event.getClickedInventory() != event.getView().getTopInventory()) return;
+        if (!(event.getWhoClicked() instanceof Player player)) return;
+        if (event.getClickedInventory() != event.getView().getTopInventory()) return;
+
         int slot = event.getRawSlot();
-        List<ShopItem> list = new ArrayList<>(items.values());
-        if (slot < 0 || slot >= list.size()) return;
-        ShopItem item = list.get(slot);
+        if (slot == 45 || slot == 53) {
+            player.closeInventory();
+            return;
+        }
+        if (slot == 49) {
+            if (economy == null) { send(player, "economy-missing"); return; }
+            for (ShopItem item : items.values()) {
+                if (item.enabled) sell(player, item, Integer.MAX_VALUE);
+            }
+            openShop(player);
+            return;
+        }
+        if (slot == 50) return;
+
+        ShopItem item = holder.displayedItems.get(slot);
+        if (item == null) return;
         if (!item.enabled) { send(player, "item-disabled"); return; }
         if (economy == null) { send(player, "economy-missing"); return; }
-        int requested = event.isRightClick() ? item.maxPerTransaction : 1;
+
+        int requested;
+        if (event.isShiftClick() && event.isLeftClick()) requested = Integer.MAX_VALUE;
+        else if (event.isRightClick()) requested = item.maxPerTransaction;
+        else requested = 1;
         sell(player, item, requested);
-        player.updateInventory();
+        openShop(player);
     }
 
     private void sell(Player player, ShopItem item, int requested) {
@@ -257,6 +313,8 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
     private int storageSize(Player player) { return player.getInventory().getStorageContents().length; }
 
     private static final class ShopHolder implements InventoryHolder {
+        private final Map<Integer, ShopItem> displayedItems;
+        private ShopHolder(Map<Integer, ShopItem> displayedItems) { this.displayedItems = displayedItems; }
         @Override public Inventory getInventory() { return null; }
     }
     private static final class ShopItem {

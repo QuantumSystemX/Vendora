@@ -498,7 +498,8 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
     private static final class ShopItem {
         final String id, name, category;
         final Material material;
-        boolean enabled;\n        final boolean limited;
+        boolean enabled;
+        final boolean limited;
         final int maxPerTransaction;
         double price;
         int stock;

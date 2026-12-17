@@ -131,65 +131,141 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (args.length == 0 || args[0].equalsIgnoreCase("open")) {
             if (!(sender instanceof Player p)) { sender.sendMessage(msg("player-only")); return true; }
-            openShop(p); return true;
+            openShop(p);
+            return true;
         }
-        if (!sender.hasPermission("vendora.admin")) { sender.sendMessage(msg("no-permission")); return true; }
+
+        if (!sender.hasPermission("vendora.admin")) {
+            sender.sendMessage(msg("no-permission"));
+            return true;
+        }
+
         switch (args[0].toLowerCase(Locale.ROOT)) {
-            case "reload" -> { reloadShop(); setupEconomy(); sender.sendMessage(msg("reloaded")); }
-            case "info" -> sender.sendMessage(prefix + color("&7Товаров: &f" + items.size() + " &7| Экономика: &f" + (economy == null ? "не подключена" : "подключена")));
-            case "restock" -> {
-                if (args.length < 3) { sender.sendMessage(color("&c/vendora restock <id> <количество>")); return true; }
-                ShopItem item = items.get(args[1].toLowerCase(Locale.ROOT)); Integer n = positiveInt(args[2]);
+            case "help" -> {
+                sender.sendMessage(color("&d&lVendora &8— &fадминистрирование"));
+                sender.sendMessage(color("&e/seller list [limited|unlimited] &7— список товаров"));
+                sender.sendMessage(color("&e/seller status <id> &7— информация о товаре"));
+                sender.sendMessage(color("&e/seller enable <id> &7— включить товар"));
+                sender.sendMessage(color("&e/seller disable <id> &7— выключить товар"));
+                sender.sendMessage(color("&e/seller setprice <id> <цена> &7— изменить цену"));
+                sender.sendMessage(color("&e/seller setstock <id> <кол-во> &7— изменить остаток LIMITED"));
+                sender.sendMessage(color("&e/seller reload &7— перезагрузить конфигурацию"));
+                sender.sendMessage(color("&e/seller info &7— состояние плагина"));
+            }
+            case "reload" -> {
+                reloadShop();
+                setupEconomy();
+                sender.sendMessage(msg("reloaded"));
+            }
+            case "info" -> {
+                long limited = items.values().stream().filter(item -> item.limited).count();
+                long unlimited = items.size() - limited;
+                sender.sendMessage(prefix + color("&7Всего товаров: &f" + items.size()
+                    + " &8| &7LIMITED: &f" + limited + " &8| &7UNLIMITED: &f" + unlimited));
+                sender.sendMessage(prefix + color("&7Экономика: &f" + (economy == null ? "&cне подключена" : "&aподключена")));
+            }
+            case "list" -> {
+                String filter = args.length >= 2 ? args[1].toLowerCase(Locale.ROOT) : "all";
+                if (!filter.equals("all") && !filter.equals("limited") && !filter.equals("unlimited")) {
+                    sender.sendMessage(color("&cИспользование: /seller list [limited|unlimited]"));
+                    return true;
+                }
+                sender.sendMessage(color("&d&lVendora &8— &fкаталог товаров"));
+                int count = 0;
+                for (ShopItem item : items.values()) {
+                    if (filter.equals("limited") && !item.limited) continue;
+                    if (filter.equals("unlimited") && item.limited) continue;
+                    String type = item.limited ? "&5LIMITED" : "&dUNLIMITED";
+                    String state = item.enabled ? "&aвключён" : "&cвыключен";
+                    String stock = item.limited ? " &8| &7Остаток: &f" + item.stock : "";
+                    sender.sendMessage(color("&7• &f" + item.id + " &8— " + type + " &8| &7Цена: &a"
+                        + money(item.price) + getConfig().getString("settings.currency-symbol", "$")
+                        + " &8| " + state + stock));
+                    count++;
+                }
+                if (count == 0) sender.sendMessage(color("&7В этой категории пока нет товаров."));
+            }
+            case "status" -> {
+                if (args.length < 2) { sender.sendMessage(color("&cИспользование: /seller status <id>")); return true; }
+                ShopItem item = items.get(args[1].toLowerCase(Locale.ROOT));
+                if (item == null) { sender.sendMessage(msg("invalid-item")); return true; }
+                sender.sendMessage(color("&d&lVendora &8— &f" + item.id));
+                sender.sendMessage(color("&7Материал: &f" + item.material.name()));
+                sender.sendMessage(color("&7Тип: " + (item.limited ? "&5LIMITED" : "&dUNLIMITED")));
+                sender.sendMessage(color("&7Цена: &a" + money(item.price) + getConfig().getString("settings.currency-symbol", "$")));
+                sender.sendMessage(color("&7Статус: " + (item.enabled ? "&aвключён" : "&cвыключен")));
+                if (item.limited) {
+                    sender.sendMessage(color("&7Остаток: &f" + item.stock));
+                    sender.sendMessage(color("&7Автопополнение: " + (item.autoRestock ? "&aвключено" : "&cвыключено")));
+                    if (item.autoRestock) sender.sendMessage(color("&7Интервал: &f" + (item.restockIntervalMillis / 3600000L)
+                        + " ч. &8| &7Целевой запас: &f" + item.restockAmount));
+                }
+            }
+            case "enable", "disable" -> {
+                if (args.length < 2) { sender.sendMessage(color("&cИспользование: /seller " + args[0] + " <id>")); return true; }
+                ShopItem item = items.get(args[1].toLowerCase(Locale.ROOT));
+                if (item == null) { sender.sendMessage(msg("invalid-item")); return true; }
+                boolean enabled = args[0].equalsIgnoreCase("enable");
+                item.enabled = enabled;
+                saveItem(item, "sell.enabled", enabled);
+                sender.sendMessage(color("&aТовар &f" + item.id + (enabled ? " &aвключён." : " &cвыключен.")));
+            }
+            case "restock", "setstock" -> {
+                if (args.length < 3) { sender.sendMessage(color("&cИспользование: /seller setstock <id> <количество>")); return true; }
+                ShopItem item = items.get(args[1].toLowerCase(Locale.ROOT));
+                Integer n = positiveInt(args[2]);
                 if (item == null) { sender.sendMessage(msg("invalid-item")); return true; }
                 if (!item.limited) { sender.sendMessage(msg("unlimited-item")); return true; }
                 if (n == null) { sender.sendMessage(msg("invalid-number")); return true; }
-                item.stock = n; saveItem(item, "stock", n);
+                item.stock = n;
+                saveItem(item, "stock", n);
                 sender.sendMessage(msg("restocked").replace("{item}", item.id).replace("{stock}", String.valueOf(n)));
             }
             case "setprice" -> {
-                if (args.length < 3) { sender.sendMessage(color("&c/vendora setprice <id> <цена>")); return true; }
+                if (args.length < 3) { sender.sendMessage(color("&cИспользование: /seller setprice <id> <цена>")); return true; }
                 ShopItem item = items.get(args[1].toLowerCase(Locale.ROOT));
                 if (item == null) { sender.sendMessage(msg("invalid-item")); return true; }
                 try {
                     double price = Double.parseDouble(args[2]);
                     if (!Double.isFinite(price) || price < 0) throw new NumberFormatException();
-                    item.price = price; saveItem(item, "sell.price", price);
+                    item.price = price;
+                    saveItem(item, "sell.price", price);
                     sender.sendMessage(msg("price-updated").replace("{item}", item.id).replace("{price}", money(price)));
-                } catch (NumberFormatException e) { sender.sendMessage(msg("invalid-number")); }
+                } catch (NumberFormatException e) {
+                    sender.sendMessage(msg("invalid-number"));
+                }
             }
-            default -> sender.sendMessage(color("&e/seller &7| &e/seller reload &7| &e/seller info &7| &e/seller restock <id> <кол-во> &7| &e/seller setprice <id> <цена>"));
+            default -> sender.sendMessage(color("&cНеизвестная команда. Используй &e/seller help&c."));
         }
         return true;
     }
 
-
     @Override public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
-        List<String> suggestions = new ArrayList<>();
-        boolean admin = sender.hasPermission("vendora.admin");
+        if (!sender.hasPermission("vendora.admin")) {
+            return args.length == 1 ? filterSuggestions(args[0], List.of("open")) : Collections.emptyList();
+        }
 
+        List<String> suggestions = new ArrayList<>();
         if (args.length == 1) {
-            suggestions.add("open");
-            if (admin) {
-                suggestions.add("reload");
-                suggestions.add("info");
-                suggestions.add("restock");
-                suggestions.add("setprice");
-            }
+            suggestions.addAll(Arrays.asList("open", "help", "reload", "info", "list", "status",
+                "enable", "disable", "setprice", "setstock", "restock"));
             return filterSuggestions(args[0], suggestions);
         }
 
-        if (!admin) return Collections.emptyList();
-
         String subcommand = args[0].toLowerCase(Locale.ROOT);
-        if (args.length == 2 && (subcommand.equals("restock") || subcommand.equals("setprice"))) {
+        if (args.length == 2 && subcommand.equals("list")) {
+            return filterSuggestions(args[1], Arrays.asList("limited", "unlimited"));
+        }
+
+        if (args.length == 2 && Arrays.asList("status", "enable", "disable", "setprice", "setstock", "restock").contains(subcommand)) {
             for (ShopItem item : items.values()) {
-                if (subcommand.equals("restock") && !item.limited) continue;
+                if ((subcommand.equals("setstock") || subcommand.equals("restock")) && !item.limited) continue;
                 suggestions.add(item.id);
             }
             return filterSuggestions(args[1], suggestions);
         }
 
-        if (args.length == 3 && subcommand.equals("restock")) {
+        if (args.length == 3 && (subcommand.equals("setstock") || subcommand.equals("restock"))) {
             ShopItem item = items.get(args[1].toLowerCase(Locale.ROOT));
             if (item != null && item.limited) suggestions.add(String.valueOf(item.stock));
             return filterSuggestions(args[2], suggestions);
@@ -422,7 +498,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
     private static final class ShopItem {
         final String id, name, category;
         final Material material;
-        final boolean enabled, limited;
+        boolean enabled;\n        final boolean limited;
         final int maxPerTransaction;
         double price;
         int stock;

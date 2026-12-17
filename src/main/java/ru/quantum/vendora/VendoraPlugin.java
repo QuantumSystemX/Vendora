@@ -28,7 +28,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         saveDefaultConfig();
         saveResource("items.yml", false);
         reloadShop();
-        Objects.requireNonNull(getCommand("vendora"), "vendora command missing").setExecutor(this);
+        Objects.requireNonNull(getCommand("seller"), "seller command missing").setExecutor(this);
         Bukkit.getPluginManager().registerEvents(this, this);
         setupEconomy();
         Bukkit.getScheduler().runTaskTimer(this, this::processAutomaticRestocks, 20L * 60L, 20L * 60L);
@@ -129,7 +129,6 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (args.length == 0 || args[0].equalsIgnoreCase("open")) {
             if (!(sender instanceof Player p)) { sender.sendMessage(msg("player-only")); return true; }
-            if (!p.hasPermission("vendora.use")) { send(p, "no-permission"); return true; }
             openShop(p); return true;
         }
         if (!sender.hasPermission("vendora.admin")) { sender.sendMessage(msg("no-permission")); return true; }
@@ -156,7 +155,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
                     sender.sendMessage(msg("price-updated").replace("{item}", item.id).replace("{price}", money(price)));
                 } catch (NumberFormatException e) { sender.sendMessage(msg("invalid-number")); }
             }
-            default -> sender.sendMessage(color("&e/vendora open &7| &e/vendora reload &7| &e/vendora info &7| &e/vendora restock <id> <кол-во> &7| &e/vendora setprice <id> <цена>"));
+            default -> sender.sendMessage(color("&e/seller &7| &e/seller reload &7| &e/seller info &7| &e/seller restock <id> <кол-во> &7| &e/seller setprice <id> <цена>"));
         }
         return true;
     }

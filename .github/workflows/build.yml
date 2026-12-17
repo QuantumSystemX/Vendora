@@ -16,3 +16,10 @@ jobs:
           cache: maven
       - name: Build with Maven
         run: mvn --batch-mode clean package
+      - name: Upload Vendora JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: Vendora-JAR
+          path: target/*.jar
+          if-no-files-found: error
+          retention-days: 14

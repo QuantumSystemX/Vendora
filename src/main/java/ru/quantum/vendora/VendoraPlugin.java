@@ -190,7 +190,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
             color(getConfig().getString("settings.title", "&8Скупщик предметов")));
 
         Material purple = Material.PURPLE_STAINED_GLASS_PANE;
-        Material pink = Material.MAGENTA_STAINED_GLASS_PANE;
+        Material pink = Material.PINK_STAINED_GLASS_PANE;
 
         // Outer frame: alternating purple and pink stained glass.
         for (int slot = 0; slot < 9; slot++) {

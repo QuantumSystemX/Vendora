@@ -144,6 +144,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
             case "help" -> {
                 sender.sendMessage(color("&d&lVendora &8— &fадминистрирование"));
                 sender.sendMessage(color("&e/seller list [limited|unlimited] &7— список товаров"));
+                sender.sendMessage(color("&e/seller add <id> <материал> <цена> <LIMITED|UNLIMITED> [остаток] &7— добавить товар"));
                 sender.sendMessage(color("&e/seller status <id> &7— информация о товаре"));
                 sender.sendMessage(color("&e/seller enable <id> &7— включить товар"));
                 sender.sendMessage(color("&e/seller disable <id> &7— выключить товар"));
@@ -152,6 +153,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
                 sender.sendMessage(color("&e/seller reload &7— перезагрузить конфигурацию"));
                 sender.sendMessage(color("&e/seller info &7— состояние плагина"));
             }
+            case "add" -> addShopItem(sender, args);
             case "reload" -> {
                 reloadShop();
                 setupEconomy();
@@ -240,6 +242,106 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         return true;
     }
 
+    private void addShopItem(CommandSender sender, String[] args) {
+        if (args.length < 5 || args.length > 6) {
+            sender.sendMessage(color("&cИспользование: /seller add <id> <материал> <цена> <LIMITED|UNLIMITED> [остаток]"));
+            return;
+        }
+
+        String rawId = args[1];
+        if (!rawId.matches("[A-Za-z0-9_-]{1,32}")) {
+            sender.sendMessage(color("&cID: только латинские буквы, цифры, дефис и подчёркивание (до 32 символов)."));
+            return;
+        }
+        String id = rawId.toLowerCase(Locale.ROOT);
+        if (items.containsKey(id)) {
+            sender.sendMessage(color("&cТовар с ID &f" + id + " &cуже существует."));
+            return;
+        }
+
+        Material material = Material.matchMaterial(args[2]);
+        if (material == null || !material.isItem() || material.isAir()) {
+            sender.sendMessage(color("&cНеизвестный или неподходящий материал: &f" + args[2]));
+            return;
+        }
+
+        double price;
+        try {
+            price = Double.parseDouble(args[3].replace(',', '.'));
+            if (!Double.isFinite(price) || price < 0) throw new NumberFormatException();
+        } catch (NumberFormatException e) {
+            sender.sendMessage(color("&cЦена должна быть числом не меньше нуля."));
+            return;
+        }
+
+        boolean limited;
+        if (args[4].equalsIgnoreCase("LIMITED")) {
+            limited = true;
+        } else if (args[4].equalsIgnoreCase("UNLIMITED")) {
+            limited = false;
+        } else {
+            sender.sendMessage(color("&cТип должен быть LIMITED или UNLIMITED."));
+            return;
+        }
+
+        int stock = 0;
+        if (limited) {
+            if (args.length != 6) {
+                sender.sendMessage(color("&cДля LIMITED укажи остаток: /seller add <id> <материал> <цена> LIMITED <остаток>"));
+                return;
+            }
+            try {
+                stock = Integer.parseInt(args[5]);
+                if (stock < 0) throw new NumberFormatException();
+            } catch (NumberFormatException e) {
+                sender.sendMessage(color("&cОстаток должен быть целым числом от 0 и выше."));
+                return;
+            }
+        } else if (args.length != 5) {
+            sender.sendMessage(color("&cДля UNLIMITED остаток указывать не нужно."));
+            return;
+        }
+
+        File file = new File(getDataFolder(), "items.yml");
+        YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
+        String itemPath = "items." + id;
+        if (yaml.contains(itemPath)) {
+            sender.sendMessage(color("&cID &f" + id + " &cуже занят в items.yml. Проверь конфигурацию."));
+            return;
+        }
+
+        String displayName = "&f" + id.replace('_', ' ').replace('-', ' ');
+        yaml.set(itemPath + ".material", material.name());
+        yaml.set(itemPath + ".name", displayName);
+        yaml.set(itemPath + ".category", "custom");
+        yaml.set(itemPath + ".type", limited ? "LIMITED" : "UNLIMITED");
+        yaml.set(itemPath + ".sell.enabled", true);
+        yaml.set(itemPath + ".sell.price", price);
+        yaml.set(itemPath + ".max-per-transaction", 64);
+        if (limited) {
+            yaml.set(itemPath + ".stock", stock);
+            yaml.set(itemPath + ".restock.enabled", false);
+            yaml.set(itemPath + ".restock.interval-hours", 24);
+            yaml.set(itemPath + ".restock.amount", Math.max(1, stock));
+        }
+
+        try {
+            yaml.save(file);
+        } catch (IOException e) {
+            getLogger().severe("Could not save new item " + id + ": " + e.getMessage());
+            sender.sendMessage(color("&cНе удалось сохранить товар в items.yml. Проверь консоль сервера."));
+            return;
+        }
+
+        ShopItem item = new ShopItem(id, material, color(displayName), "custom", true, price,
+            limited, stock, 64, false, 24L, Math.max(1, stock));
+        items.put(id, item);
+        sender.sendMessage(color("&aТовар &f" + id + " &aдобавлен!"));
+        sender.sendMessage(color("&7Материал: &f" + material.name() + " &8| &7Цена: &a" + money(price)
+            + getConfig().getString("settings.currency-symbol", "$")
+            + " &8| &7Тип: " + (limited ? "&5LIMITED &8| &7Остаток: &f" + stock : "&dUNLIMITED")));
+    }
+
     @Override public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         if (!sender.hasPermission("vendora.admin")) {
             return args.length == 1 ? filterSuggestions(args[0], List.of("open")) : Collections.emptyList();
@@ -248,11 +350,26 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         List<String> suggestions = new ArrayList<>();
         if (args.length == 1) {
             suggestions.addAll(Arrays.asList("open", "help", "reload", "info", "list", "status",
-                "enable", "disable", "setprice", "setstock", "restock"));
+                "enable", "disable", "setprice", "setstock", "restock", "add"));
             return filterSuggestions(args[0], suggestions);
         }
 
         String subcommand = args[0].toLowerCase(Locale.ROOT);
+        if (subcommand.equals("add")) {
+            if (args.length == 3) {
+                for (Material material : Material.values()) {
+                    if (material.isItem() && !material.isAir()) suggestions.add(material.name());
+                }
+                return filterSuggestions(args[2], suggestions);
+            }
+            if (args.length == 5) {
+                return filterSuggestions(args[4], Arrays.asList("LIMITED", "UNLIMITED"));
+            }
+            if (args.length == 6 && args[4].equalsIgnoreCase("LIMITED")) {
+                return filterSuggestions(args[5], Arrays.asList("0", "16", "32", "64"));
+            }
+            return Collections.emptyList();
+        }
         if (args.length == 2 && subcommand.equals("list")) {
             return filterSuggestions(args[1], Arrays.asList("limited", "unlimited"));
         }

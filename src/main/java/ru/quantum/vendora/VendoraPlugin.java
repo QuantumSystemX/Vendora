@@ -512,7 +512,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         inv.setItem(45, menuButton(pink, "&cЗакрыть", List.of("&7Закрыть меню")));
         inv.setItem(46, menuButton(Material.ARROW, "&eПредыдущая страница", List.of("&7Страница " + Math.max(1, page) + " из " + pageCount)));
         inv.setItem(47, menuButton(Material.HOPPER, "&a&lСдать всё",
-            Arrays.asList("&7Продать все доступные товары", "&7из твоего инвентаря.", "", "&eНажми, чтобы продать.")));
+            Arrays.asList("&7Сдать товары из инвентаря", "&7с учётом лимита каждого товара.", "", "&eНажми, чтобы продать.")));
         inv.setItem(48, menuButton(Material.BOOK, "&b&lКак продавать?",
             Arrays.asList("&7ЛКМ по товару — продать 1 шт.", "&7ПКМ — продать до стака.", "&7Shift + ЛКМ — продать всё", "&7количество этого товара.")));
         inv.setItem(50, menuButton(Material.PAPER, "&dСтраница &f" + (page + 1) + "&7/&f" + pageCount,
@@ -549,10 +549,11 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
             lore.add(color("&7Тип: " + (item.limited ? "&6Ограниченный" : "&aБезлимитный")));
             lore.add(color("&7Цена за штуку: &a" + money(item.price) + getConfig().getString("settings.currency-symbol", "$")));
             lore.add(color(item.limited ? "&7Остаток: &e" + item.stock : "&7Остаток: &a∞"));
+            lore.add(color("&7Максимум за операцию: &f" + item.maxPerTransaction));
             lore.add(color("&8&m----------------"));
             lore.add(color("&eЛКМ &7— продать 1 шт."));
             lore.add(color("&eПКМ &7— продать до стака."));
-            lore.add(color("&eShift + ЛКМ &7— продать всё."));
+            lore.add(color("&eShift + ЛКМ &7— продать максимум."));
             meta.setLore(lore);
             stack.setItemMeta(meta);
         }

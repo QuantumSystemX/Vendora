@@ -18,6 +18,10 @@ items:
       enabled: true
       price: 100.0
     stock: 32
+    restock:
+      enabled: true
+      interval-hours: 24
+      amount: 32
     max-per-transaction: 16
 
   golden_apple:
@@ -29,4 +33,8 @@ items:
       enabled: false
       price: 60.0
     stock: 12
+    restock:
+      enabled: true
+      interval-hours: 24
+      amount: 12
     max-per-transaction: 8

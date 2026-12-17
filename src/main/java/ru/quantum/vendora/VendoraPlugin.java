@@ -150,6 +150,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
                 sender.sendMessage(color("&e/seller disable <id> &7— выключить товар"));
                 sender.sendMessage(color("&e/seller setprice <id> <цена> &7— изменить цену"));
                 sender.sendMessage(color("&e/seller setstock <id> <кол-во> &7— изменить остаток LIMITED"));
+                sender.sendMessage(color("&e/seller setmax <id> <кол-во> &7— свой лимит сдачи за одну операцию"));
                 sender.sendMessage(color("&e/seller reload &7— перезагрузить конфигурацию"));
                 sender.sendMessage(color("&e/seller info &7— состояние плагина"));
             }
@@ -196,6 +197,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
                 sender.sendMessage(color("&7Тип: " + (item.limited ? "&5LIMITED" : "&dUNLIMITED")));
                 sender.sendMessage(color("&7Цена: &a" + money(item.price) + getConfig().getString("settings.currency-symbol", "$")));
                 sender.sendMessage(color("&7Статус: " + (item.enabled ? "&aвключён" : "&cвыключен")));
+                sender.sendMessage(color("&7Максимум за одну операцию: &f" + item.maxPerTransaction));
                 if (item.limited) {
                     sender.sendMessage(color("&7Остаток: &f" + item.stock));
                     sender.sendMessage(color("&7Автопополнение: " + (item.autoRestock ? "&aвключено" : "&cвыключено")));
@@ -223,6 +225,16 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
                 saveItem(item, "stock", n);
                 sender.sendMessage(msg("restocked").replace("{item}", item.id).replace("{stock}", String.valueOf(n)));
             }
+            case "setmax" -> {
+                if (args.length < 3) { sender.sendMessage(color("&cИспользование: /seller setmax <id> <количество>")); return true; }
+                ShopItem item = items.get(args[1].toLowerCase(Locale.ROOT));
+                Integer n = positiveInt(args[2]);
+                if (item == null) { sender.sendMessage(msg("invalid-item")); return true; }
+                if (n == null) { sender.sendMessage(msg("invalid-number")); return true; }
+                item.maxPerTransaction = n;
+                saveItem(item, "max-per-transaction", n);
+                sender.sendMessage(color("&aЛимит товара &f" + item.id + " &aза одну операцию установлен: &f" + n));
+            }
             case "setprice" -> {
                 if (args.length < 3) { sender.sendMessage(color("&cИспользование: /seller setprice <id> <цена>")); return true; }
                 ShopItem item = items.get(args[1].toLowerCase(Locale.ROOT));
@@ -243,8 +255,9 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
     }
 
     private void addShopItem(CommandSender sender, String[] args) {
-        if (args.length < 5 || args.length > 6) {
-            sender.sendMessage(color("&cИспользование: /seller add <id> <материал> <цена> <LIMITED|UNLIMITED> [остаток]"));
+        if (args.length < 5 || args.length > 7) {
+            sender.sendMessage(color("&cФормат: /seller add <id> <материал> <цена> LIMITED <остаток> [макс-за-раз]"));
+            sender.sendMessage(color("&cИли: /seller add <id> <материал> <цена> UNLIMITED [макс-за-раз]"));
             return;
         }
 
@@ -275,31 +288,42 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         }
 
         boolean limited;
-        if (args[4].equalsIgnoreCase("LIMITED")) {
-            limited = true;
-        } else if (args[4].equalsIgnoreCase("UNLIMITED")) {
-            limited = false;
-        } else {
+        if (args[4].equalsIgnoreCase("LIMITED")) limited = true;
+        else if (args[4].equalsIgnoreCase("UNLIMITED")) limited = false;
+        else {
             sender.sendMessage(color("&cТип должен быть LIMITED или UNLIMITED."));
             return;
         }
 
         int stock = 0;
+        int maxPerTransaction = 64;
         if (limited) {
-            if (args.length != 6) {
-                sender.sendMessage(color("&cДля LIMITED укажи остаток: /seller add <id> <материал> <цена> LIMITED <остаток>"));
+            if (args.length < 6 || args.length > 7) {
+                sender.sendMessage(color("&cLIMITED: /seller add <id> <материал> <цена> LIMITED <остаток> [макс-за-раз]"));
                 return;
             }
             try {
                 stock = Integer.parseInt(args[5]);
                 if (stock < 0) throw new NumberFormatException();
             } catch (NumberFormatException e) {
-                sender.sendMessage(color("&cОстаток должен быть целым числом от 0 и выше."));
+                sender.sendMessage(color("&cОстаток LIMITED должен быть целым числом от 0."));
                 return;
             }
-        } else if (args.length != 5) {
-            sender.sendMessage(color("&cДля UNLIMITED остаток указывать не нужно."));
-            return;
+            if (args.length == 7) {
+                Integer limit = positiveInt(args[6]);
+                if (limit == null) { sender.sendMessage(color("&cМаксимум за операцию должен быть положительным числом.")); return; }
+                maxPerTransaction = limit;
+            }
+        } else {
+            if (args.length > 6) {
+                sender.sendMessage(color("&cUNLIMITED: /seller add <id> <материал> <цена> UNLIMITED [макс-за-раз]"));
+                return;
+            }
+            if (args.length == 6) {
+                Integer limit = positiveInt(args[5]);
+                if (limit == null) { sender.sendMessage(color("&cМаксимум за операцию должен быть положительным числом.")); return; }
+                maxPerTransaction = limit;
+            }
         }
 
         File file = new File(getDataFolder(), "items.yml");
@@ -317,7 +341,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         yaml.set(itemPath + ".type", limited ? "LIMITED" : "UNLIMITED");
         yaml.set(itemPath + ".sell.enabled", true);
         yaml.set(itemPath + ".sell.price", price);
-        yaml.set(itemPath + ".max-per-transaction", 64);
+        yaml.set(itemPath + ".max-per-transaction", maxPerTransaction);
         if (limited) {
             yaml.set(itemPath + ".stock", stock);
             yaml.set(itemPath + ".restock.enabled", false);
@@ -334,12 +358,13 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         }
 
         ShopItem item = new ShopItem(id, material, color(displayName), "custom", true, price,
-            limited, stock, 64, false, 24L, Math.max(1, stock));
+            limited, stock, maxPerTransaction, false, 24L, Math.max(1, stock));
         items.put(id, item);
         sender.sendMessage(color("&aТовар &f" + id + " &aдобавлен!"));
         sender.sendMessage(color("&7Материал: &f" + material.name() + " &8| &7Цена: &a" + money(price)
             + getConfig().getString("settings.currency-symbol", "$")
-            + " &8| &7Тип: " + (limited ? "&5LIMITED &8| &7Остаток: &f" + stock : "&dUNLIMITED")));
+            + " &8| &7Тип: " + (limited ? "&5LIMITED &8| &7Остаток: &f" + stock : "&dUNLIMITED")
+            + " &8| &7Макс. за операцию: &f" + maxPerTransaction));
     }
 
     @Override public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
@@ -350,7 +375,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         List<String> suggestions = new ArrayList<>();
         if (args.length == 1) {
             suggestions.addAll(Arrays.asList("open", "help", "reload", "info", "list", "status",
-                "enable", "disable", "setprice", "setstock", "restock", "add"));
+                "enable", "disable", "setprice", "setstock", "setmax", "restock", "add"));
             return filterSuggestions(args[0], suggestions);
         }
 
@@ -368,13 +393,17 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
             if (args.length == 6 && args[4].equalsIgnoreCase("LIMITED")) {
                 return filterSuggestions(args[5], Arrays.asList("0", "16", "32", "64"));
             }
+            if ((args.length == 6 && args[4].equalsIgnoreCase("UNLIMITED"))
+                || (args.length == 7 && args[4].equalsIgnoreCase("LIMITED"))) {
+                return filterSuggestions(args[args.length - 1], Arrays.asList("1", "8", "16", "32", "64"));
+            }
             return Collections.emptyList();
         }
         if (args.length == 2 && subcommand.equals("list")) {
             return filterSuggestions(args[1], Arrays.asList("limited", "unlimited"));
         }
 
-        if (args.length == 2 && Arrays.asList("status", "enable", "disable", "setprice", "setstock", "restock").contains(subcommand)) {
+        if (args.length == 2 && Arrays.asList("status", "enable", "disable", "setprice", "setstock", "setmax", "restock").contains(subcommand)) {
             for (ShopItem item : items.values()) {
                 if ((subcommand.equals("setstock") || subcommand.equals("restock")) && !item.limited) continue;
                 suggestions.add(item.id);
@@ -385,6 +414,12 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         if (args.length == 3 && (subcommand.equals("setstock") || subcommand.equals("restock"))) {
             ShopItem item = items.get(args[1].toLowerCase(Locale.ROOT));
             if (item != null && item.limited) suggestions.add(String.valueOf(item.stock));
+            return filterSuggestions(args[2], suggestions);
+        }
+
+        if (args.length == 3 && subcommand.equals("setmax")) {
+            ShopItem item = items.get(args[1].toLowerCase(Locale.ROOT));
+            if (item != null) suggestions.add(String.valueOf(item.maxPerTransaction));
             return filterSuggestions(args[2], suggestions);
         }
 
@@ -571,6 +606,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         for (ItemStack stack : player.getInventory().getStorageContents())
             if (stack != null && stack.getType() == item.material) available += stack.getAmount();
         int amount = Math.min(requested, available);
+        amount = Math.min(amount, item.maxPerTransaction);
         if (item.limited) amount = Math.min(amount, item.stock);
         if (amount <= 0) { send(player, item.limited && item.stock <= 0 ? "out-of-stock" : "not-enough-items"); return; }
 
@@ -617,7 +653,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         final Material material;
         boolean enabled;
         final boolean limited;
-        final int maxPerTransaction;
+        int maxPerTransaction;
         double price;
         int stock;
         ShopItem(String id, Material material, String name, String category, boolean enabled, double price,

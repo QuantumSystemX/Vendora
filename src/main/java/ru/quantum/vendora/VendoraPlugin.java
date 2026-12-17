@@ -21,6 +21,8 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
     private Economy economy;
     private final Map<String, ShopItem> items = new LinkedHashMap<>();
     private String prefix;
+    private File restockDataFile;
+    private YamlConfiguration restockData;
 
     @Override public void onEnable() {
         saveDefaultConfig();
@@ -29,6 +31,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         Objects.requireNonNull(getCommand("vendora"), "vendora command missing").setExecutor(this);
         Bukkit.getPluginManager().registerEvents(this, this);
         setupEconomy();
+        Bukkit.getScheduler().runTaskTimer(this, this::processAutomaticRestocks, 20L * 60L, 20L * 60L);
         getLogger().info("Vendora enabled; loaded " + items.size() + " buyback items.");
     }
 
@@ -43,6 +46,8 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         reloadConfig();
         prefix = color(getConfig().getString("messages.prefix", "&8[&bVendora&8] "));
         items.clear();
+        restockDataFile = new File(getDataFolder(), "restock-data.yml");
+        restockData = YamlConfiguration.loadConfiguration(restockDataFile);
         File file = new File(getDataFolder(), "items.yml");
         YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
         ConfigurationSection section = yaml.getConfigurationSection("items");
@@ -63,8 +68,57 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
                 color(s.getString("name", id)), s.getString("category", "other"),
                 s.getBoolean("sell.enabled", true), price, limited,
                 Math.max(0, s.getInt("stock", 0)),
-                Math.max(1, s.getInt("max-per-transaction", 64))));
+                Math.max(1, s.getInt("max-per-transaction", 64)),
+                limited && s.getBoolean("restock.enabled", false),
+                Math.max(1L, s.getLong("restock.interval-hours", 24L)),
+                Math.max(1, s.getInt("restock.amount", s.getInt("stock", 0)))));
         }
+        initializeRestockSchedules();
+    }
+
+    private void initializeRestockSchedules() {
+        long now = System.currentTimeMillis();
+        boolean changed = false;
+        for (ShopItem item : items.values()) {
+            if (!item.limited || !item.autoRestock) continue;
+            String key = "next." + item.id;
+            long next = restockData.getLong(key, 0L);
+            if (next <= 0L) {
+                restockData.set(key, now + item.restockIntervalMillis);
+                changed = true;
+            } else if (now >= next) {
+                item.stock = item.restockAmount;
+                saveItem(item, "stock", item.stock);
+                restockData.set(key, now + item.restockIntervalMillis);
+                changed = true;
+                getLogger().info("Automatically restocked " + item.id + " to " + item.stock + ".");
+            }
+        }
+        if (changed) saveRestockData();
+    }
+
+    private void processAutomaticRestocks() {
+        if (restockData == null) return;
+        long now = System.currentTimeMillis();
+        boolean changed = false;
+        for (ShopItem item : items.values()) {
+            if (!item.limited || !item.autoRestock) continue;
+            String key = "next." + item.id;
+            long next = restockData.getLong(key, now + item.restockIntervalMillis);
+            if (now < next) continue;
+            item.stock = item.restockAmount;
+            saveItem(item, "stock", item.stock);
+            restockData.set(key, now + item.restockIntervalMillis);
+            changed = true;
+            getLogger().info("Automatically restocked " + item.id + " to " + item.stock + ".");
+        }
+        if (changed) saveRestockData();
+    }
+
+    private void saveRestockData() {
+        if (restockData == null || restockDataFile == null) return;
+        try { restockData.save(restockDataFile); }
+        catch (IOException e) { getLogger().severe("Could not save restock-data.yml: " + e.getMessage()); }
     }
 
     private String color(String s) { return ChatColor.translateAlternateColorCodes('&', s == null ? "" : s); }
@@ -214,9 +268,15 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         double price;
         int stock;
         ShopItem(String id, Material material, String name, String category, boolean enabled, double price,
-                 boolean limited, int stock, int maxPerTransaction) {
+                 boolean limited, int stock, int maxPerTransaction, boolean autoRestock,
+                 long intervalHours, int restockAmount) {
             this.id=id; this.material=material; this.name=name; this.category=category; this.enabled=enabled;
             this.price=price; this.limited=limited; this.stock=stock; this.maxPerTransaction=maxPerTransaction;
+            this.autoRestock=autoRestock; this.restockIntervalMillis=intervalHours * 60L * 60L * 1000L;
+            this.restockAmount=restockAmount;
         }
+        final boolean autoRestock;
+        final long restockIntervalMillis;
+        final int restockAmount;
     }
 }

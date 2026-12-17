@@ -11,5 +11,3 @@ commands:
 permissions:
   vendora.admin:
     default: op
-  vendora.use:
-    default: true

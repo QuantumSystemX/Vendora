@@ -16,6 +16,8 @@ import org.bukkit.plugin.java.JavaPlugin;
 import java.io.File;
 import java.io.IOException;
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public final class VendoraPlugin extends JavaPlugin implements Listener, CommandExecutor, TabCompleter {
     private Economy economy;
@@ -136,7 +138,25 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         catch (IOException e) { getLogger().severe("Could not save restock-data.yml: " + e.getMessage()); }
     }
 
-    private String color(String s) { return ChatColor.translateAlternateColorCodes('&', s == null ? "" : s); }
+    private static final Pattern HEX_COLOR_PATTERN = Pattern.compile("(?i)&#([0-9a-f]{6})");
+
+    private String color(String s) {
+        if (s == null || s.isEmpty()) return "";
+
+        Matcher matcher = HEX_COLOR_PATTERN.matcher(s);
+        StringBuffer converted = new StringBuffer();
+        while (matcher.find()) {
+            String hex = matcher.group(1);
+            StringBuilder legacyHex = new StringBuilder("§x");
+            for (int i = 0; i < hex.length(); i++) {
+                legacyHex.append('§').append(hex.charAt(i));
+            }
+            matcher.appendReplacement(converted, Matcher.quoteReplacement(legacyHex.toString()));
+        }
+        matcher.appendTail(converted);
+
+        return ChatColor.translateAlternateColorCodes('&', converted.toString());
+    }
     private String msg(String key) { return prefix + color(getConfig().getString("messages." + key, "&cMissing message: " + key)); }
     private void send(Player p, String key) { p.sendMessage(msg(key)); }
     private String money(double n) { return String.format(Locale.US, "%.2f", n); }

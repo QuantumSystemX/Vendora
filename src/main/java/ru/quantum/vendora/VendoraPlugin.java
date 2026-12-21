@@ -630,6 +630,10 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
 
         ShopItem item = holder.displayedItems.get(slot);
         if (item == null) return;
+        if (items.get(item.id.toLowerCase(Locale.ROOT)) != item) {
+            openShop(player, holder.page);
+            return;
+        }
         if (!item.enabled) { send(player, "item-disabled"); return; }
         if (economy == null) { send(player, "economy-missing"); return; }
 

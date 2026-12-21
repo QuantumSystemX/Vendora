@@ -67,7 +67,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
             double price = s.getDouble("sell.price", -1);
             if (!Double.isFinite(price) || price < 0) { getLogger().warning("Invalid sell.price for " + id); continue; }
             items.put(id.toLowerCase(Locale.ROOT), new ShopItem(id, material,
-                color(s.getString("name", id)), s.getString("category", "other"),
+                color(s.getString("name", id)),
                 s.getBoolean("sell.enabled", true), price, limited,
                 Math.max(0, s.getInt("stock", 0)),
                 Math.max(1, s.getInt("max-per-transaction", 64)),
@@ -145,6 +145,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
                 sender.sendMessage(color("&d&lVendora &8— &fадминистрирование"));
                 sender.sendMessage(color("&e/seller list [limited|unlimited] &7— список товаров"));
                 sender.sendMessage(color("&e/seller add <id> <материал> <цена> <LIMITED|UNLIMITED> [остаток] &7— добавить товар"));
+                sender.sendMessage(color("&e/seller remove <id> &7— удалить товар из каталога"));
                 sender.sendMessage(color("&e/seller status <id> &7— информация о товаре"));
                 sender.sendMessage(color("&e/seller enable <id> &7— включить товар"));
                 sender.sendMessage(color("&e/seller disable <id> &7— выключить товар"));
@@ -155,6 +156,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
                 sender.sendMessage(color("&e/seller info &7— состояние плагина"));
             }
             case "add" -> addShopItem(sender, args);
+            case "remove" -> removeShopItem(sender, args);
             case "reload" -> {
                 reloadShop();
                 setupEconomy();
@@ -186,7 +188,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
                         + " &8| " + state + stock));
                     count++;
                 }
-                if (count == 0) sender.sendMessage(color("&7В этой категории пока нет товаров."));
+                if (count == 0) sender.sendMessage(color("&7Товаров пока нет."));
             }
             case "status" -> {
                 if (args.length < 2) { sender.sendMessage(color("&cИспользование: /seller status <id>")); return true; }
@@ -252,6 +254,45 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
             default -> sender.sendMessage(color("&cНеизвестная команда. Используй &e/seller help&c."));
         }
         return true;
+    }
+
+    private void removeShopItem(CommandSender sender, String[] args) {
+        if (args.length != 2) {
+            sender.sendMessage(color("&cИспользование: /seller remove <id>"));
+            return;
+        }
+
+        String id = args[1].toLowerCase(Locale.ROOT);
+        ShopItem item = items.get(id);
+        if (item == null) {
+            sender.sendMessage(msg("invalid-item"));
+            return;
+        }
+
+        File file = new File(getDataFolder(), "items.yml");
+        YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
+        String itemPath = "items." + item.id;
+        if (!yaml.contains(itemPath)) {
+            sender.sendMessage(color("&cЗапись товара не найдена в items.yml. Перезагрузи Vendora и проверь файл."));
+            return;
+        }
+
+        yaml.set(itemPath, null);
+        try {
+            yaml.save(file);
+        } catch (IOException e) {
+            getLogger().severe("Could not remove item " + item.id + ": " + e.getMessage());
+            sender.sendMessage(color("&cНе удалось сохранить items.yml. Товар не удалён из памяти."));
+            return;
+        }
+
+        items.remove(id);
+        if (restockData != null) {
+            restockData.set("next." + item.id, null);
+            saveRestockData();
+        }
+
+        sender.sendMessage(color("&aТовар &f" + item.id + " &aудалён из каталога Vendora."));
     }
 
     private void addShopItem(CommandSender sender, String[] args) {
@@ -337,7 +378,6 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         String displayName = "&f" + id.replace('_', ' ').replace('-', ' ');
         yaml.set(itemPath + ".material", material.name());
         yaml.set(itemPath + ".name", displayName);
-        yaml.set(itemPath + ".category", "custom");
         yaml.set(itemPath + ".type", limited ? "LIMITED" : "UNLIMITED");
         yaml.set(itemPath + ".sell.enabled", true);
         yaml.set(itemPath + ".sell.price", price);
@@ -357,7 +397,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
             return;
         }
 
-        ShopItem item = new ShopItem(id, material, color(displayName), "custom", true, price,
+        ShopItem item = new ShopItem(id, material, color(displayName), true, price,
             limited, stock, maxPerTransaction, false, 24L, Math.max(1, stock));
         items.put(id, item);
         sender.sendMessage(color("&aТовар &f" + id + " &aдобавлен!"));
@@ -375,7 +415,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         List<String> suggestions = new ArrayList<>();
         if (args.length == 1) {
             suggestions.addAll(Arrays.asList("open", "help", "reload", "info", "list", "status",
-                "enable", "disable", "setprice", "setstock", "setmax", "restock", "add"));
+                "enable", "disable", "setprice", "setstock", "setmax", "restock", "add", "remove"));
             return filterSuggestions(args[0], suggestions);
         }
 
@@ -403,7 +443,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
             return filterSuggestions(args[1], Arrays.asList("limited", "unlimited"));
         }
 
-        if (args.length == 2 && Arrays.asList("status", "enable", "disable", "setprice", "setstock", "setmax", "restock").contains(subcommand)) {
+        if (args.length == 2 && Arrays.asList("status", "enable", "disable", "setprice", "setstock", "setmax", "restock", "remove").contains(subcommand)) {
             for (ShopItem item : items.values()) {
                 if ((subcommand.equals("setstock") || subcommand.equals("restock")) && !item.limited) continue;
                 suggestions.add(item.id);
@@ -545,7 +585,6 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
             meta.setDisplayName(color("&f" + item.name));
             List<String> lore = new ArrayList<>();
             lore.add(color("&8&m----------------"));
-            lore.add(color("&7Категория: &f" + item.category));
             lore.add(color("&7Тип: " + (item.limited ? "&6Ограниченный" : "&aБезлимитный")));
             lore.add(color("&7Цена за штуку: &a" + money(item.price) + getConfig().getString("settings.currency-symbol", "$")));
             lore.add(color(item.limited ? "&7Остаток: &e" + item.stock : "&7Остаток: &a∞"));
@@ -650,17 +689,17 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         @Override public Inventory getInventory() { return null; }
     }
     private static final class ShopItem {
-        final String id, name, category;
+        final String id, name;
         final Material material;
         boolean enabled;
         final boolean limited;
         int maxPerTransaction;
         double price;
         int stock;
-        ShopItem(String id, Material material, String name, String category, boolean enabled, double price,
+        ShopItem(String id, Material material, String name, boolean enabled, double price,
                  boolean limited, int stock, int maxPerTransaction, boolean autoRestock,
                  long intervalHours, int restockAmount) {
-            this.id=id; this.material=material; this.name=name; this.category=category; this.enabled=enabled;
+            this.id=id; this.material=material; this.name=name; this.enabled=enabled;
             this.price=price; this.limited=limited; this.stock=stock; this.maxPerTransaction=maxPerTransaction;
             this.autoRestock=autoRestock; this.restockIntervalMillis=intervalHours * 60L * 60L * 1000L;
             this.restockAmount=restockAmount;

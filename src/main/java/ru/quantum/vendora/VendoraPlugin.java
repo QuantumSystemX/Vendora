@@ -54,9 +54,14 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
         ConfigurationSection section = yaml.getConfigurationSection("items");
         if (section == null) return;
+        boolean removedLegacyCategories = false;
         for (String id : section.getKeys(false)) {
             ConfigurationSection s = section.getConfigurationSection(id);
             if (s == null) continue;
+            if (s.contains("category")) {
+                s.set("category", null);
+                removedLegacyCategories = true;
+            }
             Material material = Material.matchMaterial(s.getString("material", ""));
             if (material == null || !material.isItem()) { getLogger().warning("Invalid material for item: " + id); continue; }
             String type = s.getString("type", "UNLIMITED");
@@ -74,6 +79,14 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
                 limited && s.getBoolean("restock.enabled", false),
                 Math.max(1L, s.getLong("restock.interval-hours", 24L)),
                 Math.max(1, s.getInt("restock.amount", s.getInt("stock", 0)))));
+        }
+        if (removedLegacyCategories) {
+            try {
+                yaml.save(file);
+                getLogger().info("Removed obsolete category fields from items.yml.");
+            } catch (IOException e) {
+                getLogger().warning("Could not clean obsolete category fields: " + e.getMessage());
+            }
         }
         initializeRestockSchedules();
     }

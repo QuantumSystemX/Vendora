@@ -2,7 +2,6 @@ items:
   stone:
     material: STONE
     name: "&fКамень"
-    category: blocks
     type: UNLIMITED
     sell:
       enabled: true
@@ -12,7 +11,6 @@ items:
   diamond:
     material: DIAMOND
     name: "&bАлмаз"
-    category: resources
     type: LIMITED
     sell:
       enabled: true
@@ -27,7 +25,6 @@ items:
   golden_apple:
     material: GOLDEN_APPLE
     name: "&6Золотое яблоко"
-    category: food
     type: LIMITED
     sell:
       enabled: false

@@ -615,7 +615,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         ItemStack stack = new ItemStack(item.material);
         ItemMeta meta = stack.getItemMeta();
         if (meta != null) {
-            meta.setDisplayName(color("&f" + item.name));
+            meta.setDisplayName(color(item.name));
             List<String> lore = new ArrayList<>();
             lore.add(color("&8&m----------------"));
             lore.add(color("&7Тип: " + (item.limited ? "&6Ограниченный" : "&aБезлимитный")));

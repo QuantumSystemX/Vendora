@@ -1,0 +1,13 @@
+name: Vendora
+version: 1.0.0
+main: ru.quantum.vendora.VendoraPlugin
+api-version: '1.21'
+softdepend: [Vault]
+commands:
+  seller:
+    description: Открыть скупщика и управлять им
+    usage: /seller
+    aliases: [vendora]
+permissions:
+  vendora.admin:
+    default: op

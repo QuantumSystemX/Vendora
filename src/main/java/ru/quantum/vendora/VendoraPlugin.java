@@ -706,7 +706,22 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         inv.setItem(22, menuButton(Material.CLOCK, "&eАвтопополнение: " + (item.autoRestock ? "&aВКЛ" : "&cВЫКЛ"), List.of("&7Нажми для переключения.")));
         inv.setItem(23, menuButton(Material.MAP, "&eСлот меню: &f" + (item.guiSlot < 0 ? "авто" : item.guiSlot), List.of("&7Нажми, затем введи слот 10–43 или -1.")));
         inv.setItem(24, menuButton(Material.LEVER, "&eСтатус: " + (item.enabled ? "&aВКЛ" : "&cВЫКЛ"), List.of("&7Нажми для переключения.")));
+        inv.setItem(25, menuButton(Material.BARRIER, "&cСнять с селлера", List.of("&7Удалить товар из каталога скупщика.", "&7Потребуется подтверждение.")));
         inv.setItem(31, menuButton(Material.ARROW, "&eНазад", List.of()));
+        inv.setItem(49, menuButton(Material.BARRIER, "&cЗакрыть", List.of()));
+        player.openInventory(inv);
+    }
+
+    private void openRemoveConfirmation(Player player, ShopItem item) {
+        Inventory inv = Bukkit.createInventory(new EditorHolder("confirm-remove", item.id), 54,
+            color("&5&lПодтверждение &8» &cУдаление"));
+        fillEditorFrame(inv);
+        inv.setItem(13, menuButton(item.material, item.name,
+            List.of("&7ID: &f" + item.id, "&cТовар будет удалён из каталога.")));
+        inv.setItem(21, menuButton(Material.LIME_CONCRETE, "&aПодтвердить снятие",
+            List.of("&7Удалить товар и его настройки из items.yml.")));
+        inv.setItem(23, menuButton(Material.RED_CONCRETE, "&cОтмена",
+            List.of("&7Вернуться к настройкам товара.")));
         inv.setItem(49, menuButton(Material.BARRIER, "&cЗакрыть", List.of()));
         player.openInventory(inv);
     }
@@ -721,6 +736,17 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         if (!(event.getWhoClicked() instanceof Player player) || event.getClickedInventory() != event.getView().getTopInventory()) return;
         int slot = event.getRawSlot();
         if (slot == 49) { player.closeInventory(); return; }
+        if (holder.mode.equals("confirm-remove")) {
+            ShopItem target = items.get(holder.itemId);
+            if (target == null) { openEditor(player); return; }
+            if (slot == 21) {
+                removeShopItem(player, new String[]{"remove", target.id});
+                openEditor(player);
+            } else if (slot == 23) {
+                openItemEditor(player, target);
+            }
+            return;
+        }
         if (holder.mode.equals("list")) {
             if (slot < 10 || slot > 43) return;
             int index = slot - 10;
@@ -738,6 +764,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
             case 22 -> { item.autoRestock = item.limited && !item.autoRestock; persistItem(item); openItemEditor(player, item); }
             case 23 -> promptEdit(player, item, "slot", "Введи слот 10–43 или -1 для авторазмещения:");
             case 24 -> { item.enabled = !item.enabled; persistItem(item); openItemEditor(player, item); }
+            case 25 -> openRemoveConfirmation(player, item);
             case 31 -> openEditor(player);
             default -> { }
         }

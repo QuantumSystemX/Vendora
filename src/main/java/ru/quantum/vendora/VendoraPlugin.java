@@ -22,6 +22,7 @@ import java.util.regex.Pattern;
 public final class VendoraPlugin extends JavaPlugin implements Listener, CommandExecutor, TabCompleter {
     private Economy economy;
     private final Map<String, ShopItem> items = new LinkedHashMap<>();
+    private final Map<UUID, PendingEdit> pendingEdits = new HashMap<>();
     private String prefix;
     private File restockDataFile;
     private YamlConfiguration restockData;
@@ -80,7 +81,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
                 Math.max(1, s.getInt("max-per-transaction", 64)),
                 limited && s.getBoolean("restock.enabled", false),
                 Math.max(1L, s.getLong("restock.interval-hours", 24L)),
-                Math.max(1, s.getInt("restock.amount", s.getInt("stock", 0)))));
+                Math.max(1, s.getInt("restock.amount", s.getInt("stock", 0))), s.getInt("gui-slot", -1)));
         }
         if (removedLegacyCategories) {
             try {
@@ -188,6 +189,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
                 sender.sendMessage(color("&e/seller reload &7— перезагрузить конфигурацию"));
                 sender.sendMessage(color("&e/seller info &7— состояние плагина"));
             }
+            case "edit" -> { if (!(sender instanceof Player p)) sender.sendMessage(msg("player-only")); else openEditor(p); }
             case "add" -> addShopItem(sender, args);
             case "remove" -> removeShopItem(sender, args);
             case "reload" -> {
@@ -431,7 +433,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         }
 
         ShopItem item = new ShopItem(id, material, color(displayName), true, price,
-            limited, stock, maxPerTransaction, false, 24L, Math.max(1, stock));
+            limited, stock, maxPerTransaction, false, 24L, Math.max(1, stock), -1);
         items.put(id, item);
         sender.sendMessage(color("&aТовар &f" + id + " &aдобавлен!"));
         sender.sendMessage(color("&7Материал: &f" + material.name() + " &8| &7Цена: &a" + money(price)
@@ -447,7 +449,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
 
         List<String> suggestions = new ArrayList<>();
         if (args.length == 1) {
-            suggestions.addAll(Arrays.asList("open", "help", "reload", "info", "list", "status",
+            suggestions.addAll(Arrays.asList("open", "edit", "help", "reload", "info", "list", "status",
                 "enable", "disable", "setprice", "setstock", "setmax", "restock", "add", "remove"));
             return filterSuggestions(args[0], suggestions);
         }
@@ -633,6 +635,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
     }
 
     @EventHandler public void onInventoryClick(InventoryClickEvent event) {
+        if (event.getView().getTopInventory().getHolder() instanceof EditorHolder editor) { handleEditorClick(event, editor); return; }
         if (!(event.getView().getTopInventory().getHolder() instanceof ShopHolder holder)) return;
         event.setCancelled(true);
         if (!(event.getWhoClicked() instanceof Player player)) return;
@@ -677,6 +680,122 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         sell(player, item, requested);
         openShop(player, holder.page);
     }
+
+
+    private void openEditor(Player player) {
+        Inventory inv = Bukkit.createInventory(new EditorHolder("list", null), 54, color("&5&lVendora &8» &dРедактор"));
+        fillEditorFrame(inv);
+        int slot = 10;
+        for (ShopItem item : items.values()) {
+            if (slot > 43) break;
+            inv.setItem(slot++, menuButton(item.material, item.name, List.of("&7ID: &f" + item.id,
+                "&7Цена: &a" + money(item.price), "&7Тип: " + (item.limited ? "&6LIMITED" : "&dUNLIMITED"), "&eНажми для настройки")));
+        }
+        inv.setItem(49, menuButton(Material.BARRIER, "&cЗакрыть", List.of()));
+        player.openInventory(inv);
+    }
+
+    private void openItemEditor(Player player, ShopItem item) {
+        Inventory inv = Bukkit.createInventory(new EditorHolder("item", item.id), 54, color("&5&lРедактор &8» &d" + item.id));
+        fillEditorFrame(inv);
+        inv.setItem(10, menuButton(item.material, item.name, List.of("&7ID: &f" + item.id)));
+        inv.setItem(12, menuButton(Material.GOLD_INGOT, "&eЦена: &a" + money(item.price), List.of("&7Нажми и введи значение в чат.")));
+        inv.setItem(13, menuButton(Material.NAME_TAG, "&eНазвание", List.of("&7Нажми и введи название в чат.", "&7Поддерживаются HEX &#b06dd2")));
+        inv.setItem(14, menuButton(Material.COMPARATOR, "&eТип: " + (item.limited ? "&6LIMITED" : "&dUNLIMITED"), List.of("&7Нажми для переключения.")));
+        inv.setItem(20, menuButton(Material.CHEST, "&eОстаток: &f" + item.stock, List.of("&7Нажми, чтобы изменить.")));
+        inv.setItem(21, menuButton(Material.HOPPER, "&eМакс. за операцию: &f" + item.maxPerTransaction, List.of("&7Нажми, чтобы изменить.")));
+        inv.setItem(22, menuButton(Material.CLOCK, "&eАвтопополнение: " + (item.autoRestock ? "&aВКЛ" : "&cВЫКЛ"), List.of("&7Нажми для переключения.")));
+        inv.setItem(23, menuButton(Material.MAP, "&eСлот меню: &f" + (item.guiSlot < 0 ? "авто" : item.guiSlot), List.of("&7Нажми, затем введи слот 10–43 или -1.")));
+        inv.setItem(24, menuButton(Material.LEVER, "&eСтатус: " + (item.enabled ? "&aВКЛ" : "&cВЫКЛ"), List.of("&7Нажми для переключения.")));
+        inv.setItem(31, menuButton(Material.ARROW, "&eНазад", List.of()));
+        inv.setItem(49, menuButton(Material.BARRIER, "&cЗакрыть", List.of()));
+        player.openInventory(inv);
+    }
+
+    private void fillEditorFrame(Inventory inv) {
+        for (int i = 0; i < 54; i++) if (i < 9 || i >= 45 || i % 9 == 0 || i % 9 == 8)
+            inv.setItem(i, menuButton(i % 2 == 0 ? Material.PURPLE_STAINED_GLASS_PANE : Material.PINK_STAINED_GLASS_PANE, " ", List.of()));
+    }
+
+    private void handleEditorClick(InventoryClickEvent event, EditorHolder holder) {
+        event.setCancelled(true);
+        if (!(event.getWhoClicked() instanceof Player player) || event.getClickedInventory() != event.getView().getTopInventory()) return;
+        int slot = event.getRawSlot();
+        if (slot == 49) { player.closeInventory(); return; }
+        if (holder.mode.equals("list")) {
+            if (slot < 10 || slot > 43) return;
+            int index = slot - 10;
+            if (index < items.size()) openItemEditor(player, new ArrayList<>(items.values()).get(index));
+            return;
+        }
+        ShopItem item = items.get(holder.itemId);
+        if (item == null) { openEditor(player); return; }
+        switch (slot) {
+            case 12 -> promptEdit(player, item, "price", "Введи цену:");
+            case 13 -> promptEdit(player, item, "name", "Введи название (поддерживаются &a и &#b06dd2):");
+            case 14 -> { item.limited = !item.limited; persistItem(item); openItemEditor(player, item); }
+            case 20 -> promptEdit(player, item, "stock", "Введи остаток (0 или больше):");
+            case 21 -> promptEdit(player, item, "max", "Введи максимум за операцию:");
+            case 22 -> { item.autoRestock = item.limited && !item.autoRestock; persistItem(item); openItemEditor(player, item); }
+            case 23 -> promptEdit(player, item, "slot", "Введи слот 10–43 или -1 для авторазмещения:");
+            case 24 -> { item.enabled = !item.enabled; persistItem(item); openItemEditor(player, item); }
+            case 31 -> openEditor(player);
+            default -> { }
+        }
+    }
+
+    private void promptEdit(Player player, ShopItem item, String field, String prompt) {
+        pendingEdits.put(player.getUniqueId(), new PendingEdit(item.id, field));
+        player.closeInventory();
+        player.sendMessage(color("&dVendora &8» &f" + prompt + " &7(отмена: cancel)"));
+    }
+
+    @EventHandler public void onEditorChat(org.bukkit.event.player.AsyncPlayerChatEvent event) {
+        PendingEdit pending = pendingEdits.remove(event.getPlayer().getUniqueId());
+        if (pending == null) return;
+        event.setCancelled(true);
+        String input = event.getMessage().trim();
+        Bukkit.getScheduler().runTask(this, () -> {
+            Player player = event.getPlayer();
+            ShopItem item = items.get(pending.itemId);
+            if (input.equalsIgnoreCase("cancel")) { if (item != null) openItemEditor(player, item); return; }
+            if (item == null) { openEditor(player); return; }
+            try {
+                switch (pending.field) {
+                    case "price" -> { double n = Double.parseDouble(input.replace(',', '.')); if (!Double.isFinite(n) || n < 0) throw new IllegalArgumentException(); item.price = n; }
+                    case "name" -> item.name = color(input);
+                    case "stock" -> { int n = Integer.parseInt(input); if (n < 0) throw new IllegalArgumentException(); item.stock = n; }
+                    case "max" -> { int n = Integer.parseInt(input); if (n < 1) throw new IllegalArgumentException(); item.maxPerTransaction = n; }
+                    case "slot" -> { int n = Integer.parseInt(input); if (n != -1 && (n < 10 || n > 43)) throw new IllegalArgumentException(); item.guiSlot = n; }
+                }
+                persistItem(item);
+                player.sendMessage(color("&aНастройка сохранена."));
+            } catch (IllegalArgumentException ex) { player.sendMessage(color("&cНекорректное значение, настройка не изменена.")); }
+            openItemEditor(player, item);
+        });
+    }
+
+    private void persistItem(ShopItem item) {
+        File file = new File(getDataFolder(), "items.yml");
+        YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
+        String p = "items." + item.id;
+        yaml.set(p + ".name", item.name);
+        yaml.set(p + ".sell.enabled", item.enabled);
+        yaml.set(p + ".sell.price", item.price);
+        yaml.set(p + ".type", item.limited ? "LIMITED" : "UNLIMITED");
+        yaml.set(p + ".stock", item.stock);
+        yaml.set(p + ".max-per-transaction", item.maxPerTransaction);
+        yaml.set(p + ".restock.enabled", item.autoRestock);
+        yaml.set(p + ".gui-slot", item.guiSlot);
+        try { yaml.save(file); } catch (IOException e) { getLogger().severe("Could not save edited item " + item.id + ": " + e.getMessage()); }
+    }
+
+    private static final class EditorHolder implements InventoryHolder {
+        final String mode, itemId;
+        EditorHolder(String mode, String itemId) { this.mode = mode; this.itemId = itemId; }
+        @Override public Inventory getInventory() { return null; }
+    }
+    private record PendingEdit(String itemId, String field) {}
 
     private void sell(Player player, ShopItem item, int requested) {
         int available = 0;
@@ -726,20 +845,22 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         @Override public Inventory getInventory() { return null; }
     }
     private static final class ShopItem {
-        final String id, name;
+        final String id;
+        String name;
         final Material material;
         boolean enabled;
-        final boolean limited;
+        boolean limited;
+        int guiSlot;
         int maxPerTransaction;
         double price;
         int stock;
         ShopItem(String id, Material material, String name, boolean enabled, double price,
                  boolean limited, int stock, int maxPerTransaction, boolean autoRestock,
-                 long intervalHours, int restockAmount) {
+                 long intervalHours, int restockAmount, int guiSlot) {
             this.id=id; this.material=material; this.name=name; this.enabled=enabled;
             this.price=price; this.limited=limited; this.stock=stock; this.maxPerTransaction=maxPerTransaction;
             this.autoRestock=autoRestock; this.restockIntervalMillis=intervalHours * 60L * 60L * 1000L;
-            this.restockAmount=restockAmount;
+            this.restockAmount=restockAmount; this.guiSlot=guiSlot;
         }
         final boolean autoRestock;
         final long restockIntervalMillis;

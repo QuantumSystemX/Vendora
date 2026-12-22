@@ -59,6 +59,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         ConfigurationSection section = yaml.getConfigurationSection("items");
         if (section == null) return;
         boolean removedLegacyCategories = false;
+        Set<Material> loadedMaterials = EnumSet.noneOf(Material.class);
         for (String id : section.getKeys(false)) {
             ConfigurationSection s = section.getConfigurationSection(id);
             if (s == null) continue;
@@ -67,7 +68,11 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
                 removedLegacyCategories = true;
             }
             Material material = Material.matchMaterial(s.getString("material", ""));
-            if (material == null || !material.isItem()) { getLogger().warning("Invalid material for item: " + id); continue; }
+            if (material == null || !material.isItem() || material.isAir()) { getLogger().warning("Invalid material for item: " + id); continue; }
+            if (!loadedMaterials.add(material)) {
+                getLogger().warning("Duplicate material " + material + " for item " + id + "; only the first catalog entry is loaded.");
+                continue;
+            }
             String type = s.getString("type", "UNLIMITED");
             boolean limited = type.equalsIgnoreCase("LIMITED");
             if (!limited && !type.equalsIgnoreCase("UNLIMITED")) {
@@ -375,6 +380,10 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         Material material = Material.matchMaterial(args[2]);
         if (material == null || !material.isItem() || material.isAir()) {
             sender.sendMessage(color("&cНеизвестный или неподходящий материал: &f" + args[2]));
+            return;
+        }
+        if (items.values().stream().anyMatch(existing -> existing.material == material)) {
+            sender.sendMessage(color("&cМатериал &f" + material.name() + " &cуже есть в каталоге. Для одного материала разрешена одна запись."));
             return;
         }
 

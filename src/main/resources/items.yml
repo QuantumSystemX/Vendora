@@ -1,0 +1,37 @@
+items:
+  stone:
+    material: STONE
+    name: "&fКамень"
+    type: UNLIMITED
+    sell:
+      enabled: true
+      price: 0.5
+    max-per-transaction: 64
+
+  diamond:
+    material: DIAMOND
+    name: "&bАлмаз"
+    type: LIMITED
+    sell:
+      enabled: true
+      price: 100.0
+    stock: 32
+    restock:
+      enabled: true
+      interval-hours: 24
+      amount: 32
+    max-per-transaction: 16
+
+  golden_apple:
+    material: GOLDEN_APPLE
+    name: "&6Золотое яблоко"
+    type: LIMITED
+    sell:
+      enabled: false
+      price: 60.0
+    stock: 12
+    restock:
+      enabled: true
+      interval-hours: 24
+      amount: 12
+    max-per-transaction: 8

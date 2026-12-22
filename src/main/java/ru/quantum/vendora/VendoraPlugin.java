@@ -629,6 +629,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         inv.setItem(52, menuButton(Material.ARROW, "&eСледующая страница", List.of("&7Страница " + Math.min(pageCount, page + 2) + " из " + pageCount)));
         inv.setItem(53, menuButton(purple, "&cЗакрыть", List.of("&7Закрыть меню")));
 
+        fillConfiguredFiller(inv);
         player.openInventory(inv);
     }
 
@@ -645,6 +646,20 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
             stack.setItemMeta(meta);
         }
         return stack;
+    }
+
+    private void fillConfiguredFiller(Inventory inventory) {
+        if (!getConfig().getBoolean("settings.filler.enabled", false)) return;
+        String materialName = getConfig().getString("settings.filler.material", "BLACK_STAINED_GLASS_PANE");
+        Material filler = Material.matchMaterial(materialName == null ? "" : materialName);
+        if (filler == null || !filler.isItem() || filler.isAir()) {
+            getLogger().warning("Invalid settings.filler.material: " + materialName + "; using BLACK_STAINED_GLASS_PANE.");
+            filler = Material.BLACK_STAINED_GLASS_PANE;
+        }
+        String name = getConfig().getString("settings.filler.name", " ");
+        for (int slot = 0; slot < inventory.getSize(); slot++) {
+            if (inventory.getItem(slot) == null) inventory.setItem(slot, menuButton(filler, name, List.of()));
+        }
     }
 
     private ItemStack icon(ShopItem item) {
@@ -746,6 +761,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         inv.setItem(50, menuButton(Material.PAPER, "&dСтраница &f" + (page + 1) + "&7/&f" + pageCount, List.of()));
         inv.setItem(52, menuButton(Material.ARROW, "&eСледующая страница", List.of()));
         inv.setItem(49, menuButton(Material.BARRIER, "&cЗакрыть", List.of()));
+        fillConfiguredFiller(inv);
         player.openInventory(inv);
     }
 
@@ -764,6 +780,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         inv.setItem(25, menuButton(Material.BARRIER, "&cСнять с селлера", List.of("&7Удалить товар из каталога скупщика.", "&7Потребуется подтверждение.")));
         inv.setItem(31, menuButton(Material.ARROW, "&eНазад", List.of()));
         inv.setItem(49, menuButton(Material.BARRIER, "&cЗакрыть", List.of()));
+        fillConfiguredFiller(inv);
         player.openInventory(inv);
     }
 
@@ -778,6 +795,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         inv.setItem(23, menuButton(Material.RED_CONCRETE, "&cОтмена",
             List.of("&7Вернуться к настройкам товара.")));
         inv.setItem(49, menuButton(Material.BARRIER, "&cЗакрыть", List.of()));
+        fillConfiguredFiller(inv);
         player.openInventory(inv);
     }
 

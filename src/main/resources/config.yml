@@ -1,0 +1,25 @@
+settings:
+  title: "&8Скупщик предметов"
+  rows: 6
+  currency-symbol: "$"
+  filler:
+    enabled: true
+    material: BLACK_STAINED_GLASS_PANE
+    name: " "
+
+messages:
+  prefix: "&8[&bVendora&8] "
+  no-permission: "&cНедостаточно прав."
+  player-only: "&cЭта команда доступна только игроку."
+  economy-missing: "&cЭкономика не подключена. Установи Vault и совместимый economy-плагин."
+  reloaded: "&aКонфигурация Vendora перезагружена."
+  sold: "&aТы сдал &f{item} &7×{amount} &aи получил &f{price}{currency}"
+  not-enough-items: "&cУ тебя недостаточно предметов."
+  out-of-stock: "&cСкупщик больше не принимает этот товар."
+  item-disabled: "&cСкупка этого товара отключена."
+  invalid-item: "&cНеизвестный товар."
+  invalid-number: "&cУкажи корректное положительное число."
+  restocked: "&aЛимит приёма товара &f{item} &aустановлен: &f{stock}"
+  price-updated: "&aЦена скупки товара &f{item} &aобновлена: &f{price}"
+  unlimited-item: "&cУ товара UNLIMITED нет ограниченного остатка."
+  transaction-error: "&cНе удалось завершить операцию. Предметы возвращены, если это возможно."

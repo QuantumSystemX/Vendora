@@ -77,7 +77,7 @@ The `vendora.admin` permission defaults to server operators.
 
 Vendora creates these files in `plugins/Vendora/`:
 
-- `config.yml` — GUI title and size, currency symbol, filler settings, and player-facing messages.
+- `config.yml` — GUI title, currency symbol, optional filler material, and player-facing messages. The GUI layout is fixed at 6 rows.
 - `items.yml` — item definitions, prices, types, stock, restock settings, and transaction limits.
 - `restock-data.yml` — saved automatic-restock schedule timestamps.
 
@@ -229,7 +229,7 @@ The packaged JAR is created in Maven's `target/` directory.
 
 Vendora создаёт файлы в `plugins/Vendora/`:
 
-- `config.yml` — заголовок и размер GUI, символ валюты, настройки заполнителя и сообщения игрокам.
+- `config.yml` — заголовок GUI, символ валюты, необязательный материал заполнителя и сообщения игрокам. Размер GUI фиксирован: 6 рядов.
 - `items.yml` — товары, цены, типы, остатки, пополнение и лимиты операций.
 - `restock-data.yml` — сохранённое расписание автоматического пополнения.
 

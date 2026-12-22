@@ -718,14 +718,24 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
 
 
     private void openEditor(Player player) {
-        Inventory inv = Bukkit.createInventory(new EditorHolder("list", null), 54, color("&5&lVendora &8» &dРедактор"));
+        openEditor(player, 0);
+    }
+
+    private void openEditor(Player player, int requestedPage) {
+        int pageCount = Math.max(1, (items.size() + EDITOR_LIST_SLOTS.length - 1) / EDITOR_LIST_SLOTS.length);
+        int page = Math.max(0, Math.min(requestedPage, pageCount - 1));
+        Inventory inv = Bukkit.createInventory(new EditorHolder("list", null, page), 54, color("&5&lVendora &8» &dРедактор"));
         fillEditorFrame(inv);
-        int index = 0;
-        for (ShopItem item : items.values()) {
-            if (index >= EDITOR_LIST_SLOTS.length) break;
-            inv.setItem(EDITOR_LIST_SLOTS[index++], menuButton(item.material, item.name, List.of("&7ID: &f" + item.id,
+        List<ShopItem> allItems = new ArrayList<>(items.values());
+        int start = page * EDITOR_LIST_SLOTS.length;
+        for (int i = 0; i < EDITOR_LIST_SLOTS.length && start + i < allItems.size(); i++) {
+            ShopItem item = allItems.get(start + i);
+            inv.setItem(EDITOR_LIST_SLOTS[i], menuButton(item.material, item.name, List.of("&7ID: &f" + item.id,
                 "&7Цена: &a" + money(item.price), "&7Тип: " + (item.limited ? "&6LIMITED" : "&dUNLIMITED"), "&eНажми для настройки")));
         }
+        inv.setItem(46, menuButton(Material.ARROW, "&eПредыдущая страница", List.of()));
+        inv.setItem(50, menuButton(Material.PAPER, "&dСтраница &f" + (page + 1) + "&7/&f" + pageCount, List.of()));
+        inv.setItem(52, menuButton(Material.ARROW, "&eСледующая страница", List.of()));
         inv.setItem(49, menuButton(Material.BARRIER, "&cЗакрыть", List.of()));
         player.openInventory(inv);
     }
@@ -784,9 +794,14 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
             return;
         }
         if (holder.mode.equals("list")) {
+            if (slot == 46) { openEditor(player, holder.page - 1); return; }
+            if (slot == 52) { openEditor(player, holder.page + 1); return; }
             int index = -1;
             for (int i = 0; i < EDITOR_LIST_SLOTS.length; i++) if (EDITOR_LIST_SLOTS[i] == slot) { index = i; break; }
-            if (index >= 0 && index < items.size()) openItemEditor(player, new ArrayList<>(items.values()).get(index));
+            int absoluteIndex = holder.page * EDITOR_LIST_SLOTS.length + index;
+            if (index >= 0 && absoluteIndex < items.size()) {
+                openItemEditor(player, new ArrayList<>(items.values()).get(absoluteIndex));
+            }
             return;
         }
         ShopItem item = items.get(holder.itemId);
@@ -869,7 +884,13 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
 
     private static final class EditorHolder implements InventoryHolder {
         final String mode, itemId;
-        EditorHolder(String mode, String itemId) { this.mode = mode; this.itemId = itemId; }
+        final int page;
+        EditorHolder(String mode, String itemId) { this(mode, itemId, 0); }
+        EditorHolder(String mode, String itemId, int page) {
+            this.mode = mode;
+            this.itemId = itemId;
+            this.page = page;
+        }
         @Override public Inventory getInventory() { return null; }
     }
     private record PendingEdit(String itemId, String field) {}

@@ -571,16 +571,15 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         int[] unlimitedSlots = {23, 24, 25, 32, 33, 34, 41, 42, 43};
         int start = page * 9;
         for (int i = 0; i < 9; i++) {
-            int index = start + i;
-            if (index < limitedItems.size()) {
-                ShopItem item = limitedItems.get(index);
-                displayedItems.put(limitedSlots[i], item);
-                inv.setItem(limitedSlots[i], icon(item));
+            if (start + i < limitedItems.size()) {
+                ShopItem item = limitedItems.get(start + i);
+                int target = item.guiSlot >= 10 && item.guiSlot <= 43 && item.guiSlot != 22 ? item.guiSlot : limitedSlots[i];
+                if (!displayedItems.containsKey(target)) { displayedItems.put(target, item); inv.setItem(target, icon(item)); }
             }
-            if (index < unlimitedItems.size()) {
-                ShopItem item = unlimitedItems.get(index);
-                displayedItems.put(unlimitedSlots[i], item);
-                inv.setItem(unlimitedSlots[i], icon(item));
+            if (start + i < unlimitedItems.size()) {
+                ShopItem item = unlimitedItems.get(start + i);
+                int target = item.guiSlot >= 10 && item.guiSlot <= 43 && item.guiSlot != 22 ? item.guiSlot : unlimitedSlots[i];
+                if (!displayedItems.containsKey(target)) { displayedItems.put(target, item); inv.setItem(target, icon(item)); }
             }
         }
 
@@ -862,7 +861,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
             this.autoRestock=autoRestock; this.restockIntervalMillis=intervalHours * 60L * 60L * 1000L;
             this.restockAmount=restockAmount; this.guiSlot=guiSlot;
         }
-        final boolean autoRestock;
+        boolean autoRestock;
         final long restockIntervalMillis;
         final int restockAmount;
     }

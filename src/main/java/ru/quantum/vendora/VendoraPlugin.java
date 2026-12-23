@@ -950,22 +950,44 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
             case 12 -> promptEdit(player, item, "price", "Введи цену:");
             case 13 -> promptEdit(player, item, "name", "Введи название (поддерживаются &a и &#b06dd2):");
             case 14 -> {
+                boolean previousLimited = item.limited;
+                boolean previousAutoRestock = item.autoRestock;
                 item.limited = !item.limited;
                 if (!item.limited) item.autoRestock = false;
-                persistItem(item);
+                if (!persistItem(item)) {
+                    item.limited = previousLimited;
+                    item.autoRestock = previousAutoRestock;
+                    send(player, "transaction-error");
+                    openItemEditor(player, item);
+                    return;
+                }
                 ensureRestockSchedule(item);
                 openItemEditor(player, item);
             }
             case 20 -> promptEdit(player, item, "stock", "Введи остаток (0 или больше):");
             case 21 -> promptEdit(player, item, "max", "Введи максимум за операцию:");
             case 22 -> {
+                boolean previousAutoRestock = item.autoRestock;
                 item.autoRestock = item.limited && !item.autoRestock;
-                persistItem(item);
+                if (!persistItem(item)) {
+                    item.autoRestock = previousAutoRestock;
+                    send(player, "transaction-error");
+                    openItemEditor(player, item);
+                    return;
+                }
                 ensureRestockSchedule(item);
                 openItemEditor(player, item);
             }
             case 23 -> promptEdit(player, item, "slot", "Введи слот своего сектора или -1 для авторазмещения:");
-            case 24 -> { item.enabled = !item.enabled; persistItem(item); openItemEditor(player, item); }
+            case 24 -> {
+                boolean previousEnabled = item.enabled;
+                item.enabled = !item.enabled;
+                if (!persistItem(item)) {
+                    item.enabled = previousEnabled;
+                    send(player, "transaction-error");
+                }
+                openItemEditor(player, item);
+            }
             case 25 -> openRemoveConfirmation(player, item);
             case 31 -> openEditor(player);
             default -> { }
@@ -988,6 +1010,11 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
             ShopItem item = items.get(pending.itemId);
             if (input.equalsIgnoreCase("cancel")) { if (item != null) openItemEditor(player, item); return; }
             if (item == null) { openEditor(player); return; }
+            double previousPrice = item.price;
+            String previousName = item.name;
+            int previousStock = item.stock;
+            int previousMax = item.maxPerTransaction;
+            int previousSlot = item.guiSlot;
             try {
                 switch (pending.field) {
                     case "price" -> { double n = Double.parseDouble(input.replace(',', '.')); if (!Double.isFinite(n) || n < 0) throw new IllegalArgumentException(); item.price = n; }
@@ -1000,9 +1027,20 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
                 item.guiSlot = n;
             }
                 }
-                persistItem(item);
+                if (!persistItem(item)) {
+                    item.price = previousPrice;
+                    item.name = previousName;
+                    item.stock = previousStock;
+                    item.maxPerTransaction = previousMax;
+                    item.guiSlot = previousSlot;
+                    send(player, "transaction-error");
+                    openItemEditor(player, item);
+                    return;
+                }
                 player.sendMessage(color("&aНастройка сохранена."));
-            } catch (IllegalArgumentException ex) { player.sendMessage(color("&cНекорректное значение, настройка не изменена.")); }
+            } catch (IllegalArgumentException ex) {
+                player.sendMessage(color("&cНекорректное значение, настройка не изменена."));
+            }
             openItemEditor(player, item);
         });
     }

@@ -335,7 +335,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
             case "restock", "setstock" -> {
                 if (args.length < 3) { sender.sendMessage(color("&cИспользование: /seller setstock <id> <количество>")); return true; }
                 ShopItem item = items.get(args[1].toLowerCase(Locale.ROOT));
-                Integer n = positiveInt(args[2]);
+                Integer n = nonNegativeInt(args[2]);
                 if (item == null) { sender.sendMessage(msg("invalid-item")); return true; }
                 if (!item.limited) { sender.sendMessage(msg("unlimited-item")); return true; }
                 if (n == null) { sender.sendMessage(msg("invalid-number")); return true; }
@@ -627,6 +627,10 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         try { int n = Integer.parseInt(value); return n > 0 ? n : null; } catch (NumberFormatException e) { return null; }
     }
 
+    private Integer nonNegativeInt(String value) {
+        try { int n = Integer.parseInt(value); return n >= 0 ? n : null; } catch (NumberFormatException e) { return null; }
+    }
+
     private boolean saveItem(ShopItem item, String path, Object value) {
         File file = new File(getDataFolder(), "items.yml");
         YamlConfiguration yaml = itemsConfig;
@@ -824,7 +828,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         }
         if (slot == 47) {
             if (!event.isLeftClick()) return;
-            if (economy == null) { send(player, "economy-missing"); return; }
+            if (!setupEconomy()) { send(player, "economy-missing"); return; }
             Set<Material> processedMaterials = EnumSet.noneOf(Material.class);
             for (ShopItem item : items.values()) {
                 if (item.enabled && processedMaterials.add(item.material)) sell(player, item, Integer.MAX_VALUE);
@@ -842,7 +846,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
             return;
         }
         if (!item.enabled) { send(player, "item-disabled"); return; }
-        if (economy == null) { send(player, "economy-missing"); return; }
+        if (!setupEconomy()) { send(player, "economy-missing"); return; }
 
         int requested;
         if (event.isShiftClick() && event.isLeftClick()) requested = Integer.MAX_VALUE;
@@ -1087,7 +1091,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
     private record PendingEdit(String itemId, String field) {}
 
     private void sell(Player player, ShopItem item, int requested) {
-        if (economy == null && !setupEconomy()) { send(player, "economy-missing"); return; }
+        if (!setupEconomy()) { send(player, "economy-missing"); return; }
 
         int available = 0;
         for (ItemStack stack : player.getInventory().getStorageContents()) {

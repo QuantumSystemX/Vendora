@@ -274,6 +274,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
                 sender.sendMessage(msg("reloaded"));
             }
             case "info" -> {
+                setupEconomy();
                 long limited = items.values().stream().filter(item -> item.limited).count();
                 long unlimited = items.size() - limited;
                 sender.sendMessage(prefix + color("&7Всего товаров: &f" + items.size()
@@ -1091,8 +1092,6 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
     private record PendingEdit(String itemId, String field) {}
 
     private void sell(Player player, ShopItem item, int requested) {
-        if (!setupEconomy()) { send(player, "economy-missing"); return; }
-
         int available = 0;
         for (ItemStack stack : player.getInventory().getStorageContents()) {
             if (stack != null && stack.getType() == item.material) available += stack.getAmount();

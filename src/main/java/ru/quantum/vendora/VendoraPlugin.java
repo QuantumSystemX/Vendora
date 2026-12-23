@@ -22,7 +22,7 @@ import java.util.regex.Pattern;
 public final class VendoraPlugin extends JavaPlugin implements Listener, CommandExecutor, TabCompleter {
     private Economy economy;
     private final Map<String, ShopItem> items = new LinkedHashMap<>();
-    private final Map<UUID, PendingEdit> pendingEdits = new HashMap<>();
+    private final Map<UUID, PendingEdit> pendingEdits = new java.util.concurrent.ConcurrentHashMap<>();
     private static final int[] EDITOR_LIST_SLOTS = {10,11,12,13,14,15,16,19,20,21,22,23,24,25,28,29,30,31,32,33,34,37,38,39,40,41,42,43};
     private String prefix;
     private File restockDataFile;
@@ -63,16 +63,21 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         for (String id : section.getKeys(false)) {
             ConfigurationSection s = section.getConfigurationSection(id);
             if (s == null) continue;
+            if (!id.matches("[A-Za-z0-9_-]{1,32}")) {
+                getLogger().warning("Invalid item ID '" + id + "'. Use 1-32 letters, digits, '_' or '-'.");
+                continue;
+            }
+            String normalizedId = id.toLowerCase(Locale.ROOT);
+            if (items.containsKey(normalizedId)) {
+                getLogger().warning("Duplicate item ID (case-insensitive): " + id);
+                continue;
+            }
             if (s.contains("category")) {
                 s.set("category", null);
                 removedLegacyCategories = true;
             }
             Material material = Material.matchMaterial(s.getString("material", ""));
             if (material == null || !material.isItem() || material.isAir()) { getLogger().warning("Invalid material for item: " + id); continue; }
-            if (!loadedMaterials.add(material)) {
-                getLogger().warning("Duplicate material " + material + " for item " + id + "; only the first catalog entry is loaded.");
-                continue;
-            }
             String type = s.getString("type", "UNLIMITED");
             boolean limited = type.equalsIgnoreCase("LIMITED");
             if (!limited && !type.equalsIgnoreCase("UNLIMITED")) {
@@ -80,14 +85,20 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
             }
             double price = s.getDouble("sell.price", -1);
             if (!Double.isFinite(price) || price < 0) { getLogger().warning("Invalid sell.price for " + id); continue; }
-            items.put(id.toLowerCase(Locale.ROOT), new ShopItem(id, material,
+            if (loadedMaterials.contains(material)) {
+                getLogger().warning("Duplicate material " + material + " for item " + id + "; only the first valid catalog entry is loaded.");
+                continue;
+            }
+            loadedMaterials.add(material);
+            long intervalHours = Math.max(1L, Math.min(s.getLong("restock.interval-hours", 24L), Long.MAX_VALUE / 3_600_000L));
+            items.put(normalizedId, new ShopItem(id, material,
                 color(s.getString("name", id)),
                 s.getBoolean("sell.enabled", true), price, limited,
                 Math.max(0, s.getInt("stock", 0)),
                 Math.max(1, s.getInt("max-per-transaction", 64)),
                 limited && s.getBoolean("restock.enabled", false),
-                Math.max(1L, s.getLong("restock.interval-hours", 24L)),
-                Math.max(1, s.getInt("restock.amount", s.getInt("stock", 0))), s.getInt("gui-slot", -1)));
+                intervalHours,
+                Math.max(0, s.getInt("restock.amount", s.getInt("stock", 0))), s.getInt("gui-slot", -1)));
         }
         if (removedLegacyCategories) {
             try {
@@ -306,7 +317,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
                 ShopItem item = items.get(args[1].toLowerCase(Locale.ROOT));
                 if (item == null) { sender.sendMessage(msg("invalid-item")); return true; }
                 try {
-                    double price = Double.parseDouble(args[2]);
+                    double price = Double.parseDouble(args[2].replace(',', '.'));
                     if (!Double.isFinite(price) || price < 0) throw new NumberFormatException();
                     item.price = price;
                     saveItem(item, "sell.price", price);
@@ -554,11 +565,17 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         try { int n = Integer.parseInt(value); return n > 0 ? n : null; } catch (NumberFormatException e) { return null; }
     }
 
-    private void saveItem(ShopItem item, String path, Object value) {
+    private boolean saveItem(ShopItem item, String path, Object value) {
         File file = new File(getDataFolder(), "items.yml");
         YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
         yaml.set("items." + item.id + "." + path, value);
-        try { yaml.save(file); } catch (IOException e) { getLogger().severe("Could not save items.yml: " + e.getMessage()); }
+        try {
+            yaml.save(file);
+            return true;
+        } catch (IOException e) {
+            getLogger().severe("Could not save items.yml: " + e.getMessage());
+            return false;
+        }
     }
 
     private void openShop(Player player) {
@@ -603,20 +620,8 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         int[] limitedSlots = {19, 20, 21, 28, 29, 30, 37, 38, 39};
         int[] unlimitedSlots = {23, 24, 25, 32, 33, 34, 41, 42, 43};
         int start = page * 9;
-        for (int i = 0; i < 9; i++) {
-            if (start + i < limitedItems.size()) {
-                ShopItem item = limitedItems.get(start + i);
-                int target = isValidGuiSlot(item.guiSlot, true) ? item.guiSlot : limitedSlots[i];
-                if (displayedItems.containsKey(target)) target = limitedSlots[i];
-                if (!displayedItems.containsKey(target)) { displayedItems.put(target, item); inv.setItem(target, icon(item)); }
-            }
-            if (start + i < unlimitedItems.size()) {
-                ShopItem item = unlimitedItems.get(start + i);
-                int target = isValidGuiSlot(item.guiSlot, false) ? item.guiSlot : unlimitedSlots[i];
-                if (displayedItems.containsKey(target)) target = unlimitedSlots[i];
-                if (!displayedItems.containsKey(target)) { displayedItems.put(target, item); inv.setItem(target, icon(item)); }
-            }
-        }
+        placeSectionItems(inv, displayedItems, limitedItems, start, limitedSlots, true);
+        placeSectionItems(inv, displayedItems, unlimitedItems, start, unlimitedSlots, false);
 
         inv.setItem(45, menuButton(pink, "&cЗакрыть", List.of("&7Закрыть меню")));
         inv.setItem(46, menuButton(Material.ARROW, "&eПредыдущая страница", List.of("&7Страница " + Math.max(1, page) + " из " + pageCount)));
@@ -631,6 +636,42 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
 
         fillConfiguredFiller(inv);
         player.openInventory(inv);
+    }
+
+    private void placeSectionItems(Inventory inventory, Map<Integer, ShopItem> displayed,
+                                   List<ShopItem> sectionItems, int start, int[] defaultSlots, boolean limited) {
+        int end = Math.min(start + 9, sectionItems.size());
+        if (start >= end) return;
+        List<ShopItem> pageItems = sectionItems.subList(start, end);
+        Map<ShopItem, Integer> assigned = new LinkedHashMap<>();
+        Set<Integer> occupied = new HashSet<>();
+
+        // Reserve valid custom slots first; duplicate assignments fall back to free slots.
+        for (ShopItem item : pageItems) {
+            if (isValidGuiSlot(item.guiSlot, limited) && occupied.add(item.guiSlot)) {
+                assigned.put(item, item.guiSlot);
+            }
+        }
+
+        List<Integer> candidates = new ArrayList<>();
+        for (int slot : defaultSlots) candidates.add(slot);
+        int[] extraSlots = limited ? new int[]{10, 12} : new int[]{14, 16};
+        for (int slot : extraSlots) candidates.add(slot);
+
+        for (ShopItem item : pageItems) {
+            if (assigned.containsKey(item)) continue;
+            for (int slot : candidates) {
+                if (occupied.add(slot)) {
+                    assigned.put(item, slot);
+                    break;
+                }
+            }
+        }
+
+        for (Map.Entry<ShopItem, Integer> entry : assigned.entrySet()) {
+            displayed.put(entry.getValue(), entry.getKey());
+            inventory.setItem(entry.getValue(), icon(entry.getKey()));
+        }
     }
 
     private ItemStack menuButton(Material material, String name, List<String> lore) {
@@ -701,18 +742,22 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
 
         int slot = event.getRawSlot();
         if (slot == 45 || slot == 53) {
+            if (!event.isLeftClick()) return;
             player.closeInventory();
             return;
         }
         if (slot == 46) {
+            if (!event.isLeftClick()) return;
             openShop(player, holder.page - 1);
             return;
         }
         if (slot == 52) {
+            if (!event.isLeftClick()) return;
             openShop(player, holder.page + 1);
             return;
         }
         if (slot == 47) {
+            if (!event.isLeftClick()) return;
             if (economy == null) { send(player, "economy-missing"); return; }
             Set<Material> processedMaterials = EnumSet.noneOf(Material.class);
             for (ShopItem item : items.values()) {
@@ -722,6 +767,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
             return;
         }
         if (slot == 48 || slot == 49 || slot == 50 || slot == 51) return;
+        if (!event.isLeftClick() && !event.isRightClick()) return;
 
         ShopItem item = holder.displayedItems.get(slot);
         if (item == null) return;
@@ -734,7 +780,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
 
         int requested;
         if (event.isShiftClick() && event.isLeftClick()) requested = Integer.MAX_VALUE;
-        else if (event.isRightClick()) requested = item.maxPerTransaction;
+        else if (event.isRightClick()) requested = Math.min(item.maxPerTransaction, item.material.getMaxStackSize());
         else requested = 1;
         sell(player, item, requested);
         openShop(player, holder.page);
@@ -806,6 +852,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
 
     private void handleEditorClick(InventoryClickEvent event, EditorHolder holder) {
         event.setCancelled(true);
+        if (!event.isLeftClick()) return;
         if (!(event.getWhoClicked() instanceof Player player) || event.getClickedInventory() != event.getView().getTopInventory()) return;
         int slot = event.getRawSlot();
         if (slot == 49) { player.closeInventory(); return; }
@@ -923,25 +970,62 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
     private record PendingEdit(String itemId, String field) {}
 
     private void sell(Player player, ShopItem item, int requested) {
+        if (economy == null && !setupEconomy()) { send(player, "economy-missing"); return; }
+
         int available = 0;
-        for (ItemStack stack : player.getInventory().getStorageContents())
+        for (ItemStack stack : player.getInventory().getStorageContents()) {
             if (stack != null && stack.getType() == item.material) available += stack.getAmount();
-        int amount = Math.min(requested, available);
-        amount = Math.min(amount, item.maxPerTransaction);
+        }
+        int amount = Math.min(Math.min(requested, available), item.maxPerTransaction);
         if (item.limited) amount = Math.min(amount, item.stock);
-        if (amount <= 0) { send(player, item.limited && item.stock <= 0 ? "out-of-stock" : "not-enough-items"); return; }
+        if (amount <= 0) {
+            send(player, item.limited && item.stock <= 0 ? "out-of-stock" : "not-enough-items");
+            return;
+        }
 
         double total = item.price * amount;
         if (!Double.isFinite(total) || total < 0) { send(player, "transaction-error"); return; }
         if (!removeItems(player, item.material, amount)) { send(player, "transaction-error"); return; }
-        if (!economy.depositPlayer(player, total).transactionSuccess()) {
-            Map<Integer, ItemStack> overflow = player.getInventory().addItem(new ItemStack(item.material, amount));
-            if (!overflow.isEmpty()) for (ItemStack stack : overflow.values()) player.getWorld().dropItemNaturally(player.getLocation(), stack);
-            send(player, "transaction-error"); return;
+
+        int previousStock = item.stock;
+        if (item.limited) {
+            item.stock -= amount;
+            if (!saveItem(item, "stock", item.stock)) {
+                item.stock = previousStock;
+                restoreItems(player, item.material, amount);
+                send(player, "transaction-error");
+                return;
+            }
         }
-        if (item.limited) { item.stock -= amount; saveItem(item, "stock", item.stock); }
+
+        boolean paid;
+        try {
+            paid = economy.depositPlayer(player, total).transactionSuccess();
+        } catch (RuntimeException exception) {
+            getLogger().severe("Economy provider threw while paying " + player.getName() + ": " + exception.getMessage());
+            paid = false;
+        }
+        if (!paid) {
+            if (item.limited) {
+                item.stock = previousStock;
+                if (!saveItem(item, "stock", item.stock)) {
+                    getLogger().severe("Could not roll back stock for " + item.id + " after a failed payment.");
+                }
+            }
+            restoreItems(player, item.material, amount);
+            send(player, "transaction-error");
+            return;
+        }
+
         player.sendMessage(msg("sold").replace("{item}", item.name).replace("{amount}", String.valueOf(amount))
             .replace("{price}", money(total)).replace("{currency}", getConfig().getString("settings.currency-symbol", "$")));
+    }
+
+    private void restoreItems(Player player, Material material, int amount) {
+        Map<Integer, ItemStack> overflow = player.getInventory().addItem(new ItemStack(material, amount));
+        for (ItemStack stack : overflow.values()) {
+            player.getWorld().dropItemNaturally(player.getLocation(), stack);
+        }
     }
 
     private boolean removeItems(Player player, Material material, int amount) {

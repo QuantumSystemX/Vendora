@@ -136,11 +136,15 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
                 restockData.set(intervalKey, item.restockIntervalMillis);
                 changed = true;
             } else if (now >= next) {
+                int previousStock = item.stock;
                 item.stock = item.restockAmount;
-                saveItem(item, "stock", item.stock);
-                restockData.set(key, nextRestockAt(now, item.restockIntervalMillis));
-                changed = true;
-                getLogger().info("Automatically restocked " + item.id + " to " + item.stock + ".");
+                if (saveItem(item, "stock", item.stock)) {
+                    restockData.set(key, nextRestockAt(now, item.restockIntervalMillis));
+                    changed = true;
+                    getLogger().info("Automatically restocked " + item.id + " to " + item.stock + ".");
+                } else {
+                    item.stock = previousStock;
+                }
             }
         }
         if (changed) saveRestockData();
@@ -161,12 +165,16 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
                 continue;
             }
             if (now < next) continue;
+            int previousStock = item.stock;
             item.stock = item.restockAmount;
-            saveItem(item, "stock", item.stock);
-            restockData.set(key, nextRestockAt(now, item.restockIntervalMillis));
-            restockData.set("interval." + item.id, item.restockIntervalMillis);
-            changed = true;
-            getLogger().info("Automatically restocked " + item.id + " to " + item.stock + ".");
+            if (saveItem(item, "stock", item.stock)) {
+                restockData.set(key, nextRestockAt(now, item.restockIntervalMillis));
+                restockData.set("interval." + item.id, item.restockIntervalMillis);
+                changed = true;
+                getLogger().info("Automatically restocked " + item.id + " to " + item.stock + ".");
+            } else {
+                item.stock = previousStock;
+            }
         }
         if (changed) saveRestockData();
     }
@@ -315,8 +323,13 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
                 ShopItem item = items.get(args[1].toLowerCase(Locale.ROOT));
                 if (item == null) { sender.sendMessage(msg("invalid-item")); return true; }
                 boolean enabled = args[0].equalsIgnoreCase("enable");
+                boolean previous = item.enabled;
                 item.enabled = enabled;
-                saveItem(item, "sell.enabled", enabled);
+                if (!saveItem(item, "sell.enabled", enabled)) {
+                    item.enabled = previous;
+                    sender.sendMessage(msg("transaction-error"));
+                    return true;
+                }
                 sender.sendMessage(color("&aТовар &f" + item.id + (enabled ? " &aвключён." : " &cвыключен.")));
             }
             case "restock", "setstock" -> {
@@ -326,8 +339,13 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
                 if (item == null) { sender.sendMessage(msg("invalid-item")); return true; }
                 if (!item.limited) { sender.sendMessage(msg("unlimited-item")); return true; }
                 if (n == null) { sender.sendMessage(msg("invalid-number")); return true; }
+                int previous = item.stock;
                 item.stock = n;
-                saveItem(item, "stock", n);
+                if (!saveItem(item, "stock", n)) {
+                    item.stock = previous;
+                    sender.sendMessage(msg("transaction-error"));
+                    return true;
+                }
                 sender.sendMessage(msg("restocked").replace("{item}", item.id).replace("{stock}", String.valueOf(n)));
             }
             case "setmax" -> {
@@ -336,8 +354,13 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
                 Integer n = positiveInt(args[2]);
                 if (item == null) { sender.sendMessage(msg("invalid-item")); return true; }
                 if (n == null) { sender.sendMessage(msg("invalid-number")); return true; }
+                int previous = item.maxPerTransaction;
                 item.maxPerTransaction = n;
-                saveItem(item, "max-per-transaction", n);
+                if (!saveItem(item, "max-per-transaction", n)) {
+                    item.maxPerTransaction = previous;
+                    sender.sendMessage(msg("transaction-error"));
+                    return true;
+                }
                 sender.sendMessage(color("&aЛимит товара &f" + item.id + " &aза одну операцию установлен: &f" + n));
             }
             case "setprice" -> {
@@ -347,8 +370,13 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
                 try {
                     double price = Double.parseDouble(args[2].replace(',', '.'));
                     if (!Double.isFinite(price) || price < 0) throw new NumberFormatException();
+                    double previous = item.price;
                     item.price = price;
-                    saveItem(item, "sell.price", price);
+                    if (!saveItem(item, "sell.price", price)) {
+                        item.price = previous;
+                        sender.sendMessage(msg("transaction-error"));
+                        return true;
+                    }
                     sender.sendMessage(msg("price-updated").replace("{item}", item.id).replace("{price}", money(price)));
                 } catch (NumberFormatException e) {
                     sender.sendMessage(msg("invalid-number"));
@@ -979,11 +1007,16 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         });
     }
 
-    private void persistItem(ShopItem item) {
+    private boolean persistItem(ShopItem item) {
         File file = new File(getDataFolder(), "items.yml");
         YamlConfiguration yaml = itemsConfig;
-        if (yaml == null) return;
+        if (yaml == null) return false;
         String p = "items." + item.id;
+        Map<String, Object> previous = new LinkedHashMap<>();
+        for (String suffix : List.of(".name", ".sell.enabled", ".sell.price", ".type", ".stock",
+                ".max-per-transaction", ".restock.enabled", ".gui-slot")) {
+            previous.put(p + suffix, yaml.get(p + suffix));
+        }
         yaml.set(p + ".name", item.name);
         yaml.set(p + ".sell.enabled", item.enabled);
         yaml.set(p + ".sell.price", item.price);
@@ -992,7 +1025,14 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         yaml.set(p + ".max-per-transaction", item.maxPerTransaction);
         yaml.set(p + ".restock.enabled", item.autoRestock);
         yaml.set(p + ".gui-slot", item.guiSlot);
-        try { yaml.save(file); } catch (IOException e) { getLogger().severe("Could not save edited item " + item.id + ": " + e.getMessage()); }
+        try {
+            yaml.save(file);
+            return true;
+        } catch (IOException e) {
+            previous.forEach(yaml::set);
+            getLogger().severe("Could not save edited item " + item.id + ": " + e.getMessage());
+            return false;
+        }
     }
 
     private static final class EditorHolder implements InventoryHolder {

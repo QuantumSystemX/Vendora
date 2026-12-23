@@ -927,7 +927,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         int slot = event.getRawSlot();
         if (slot == 49) { player.closeInventory(); return; }
         if (holder.mode.equals("confirm-remove")) {
-            ShopItem target = items.get(holder.itemId);
+            ShopItem target = items.get(holder.itemId.toLowerCase(Locale.ROOT));
             if (target == null) { openEditor(player); return; }
             if (slot == 21) {
                 removeShopItem(player, new String[]{"remove", target.id});
@@ -948,7 +948,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
             }
             return;
         }
-        ShopItem item = items.get(holder.itemId);
+        ShopItem item = items.get(holder.itemId.toLowerCase(Locale.ROOT));
         if (item == null) { openEditor(player); return; }
         switch (slot) {
             case 12 -> promptEdit(player, item, "price", "Введи цену:");
@@ -1011,7 +1011,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         String input = event.getMessage().trim();
         Bukkit.getScheduler().runTask(this, () -> {
             Player player = event.getPlayer();
-            ShopItem item = items.get(pending.itemId);
+            ShopItem item = items.get(pending.itemId.toLowerCase(Locale.ROOT));
             if (input.equalsIgnoreCase("cancel")) { if (item != null) openItemEditor(player, item); return; }
             if (item == null) { openEditor(player); return; }
             double previousPrice = item.price;

@@ -92,14 +92,17 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
                 continue;
             }
             loadedMaterials.add(material);
-            long intervalHours = Math.max(1L, Math.min(s.getLong("restock.interval-hours", 24L), Long.MAX_VALUE / 3_600_000L));
+            long intervalMinutes = s.contains("restock.interval-minutes")
+                ? s.getLong("restock.interval-minutes")
+                : Math.min(s.getLong("restock.interval-hours", 24L), Long.MAX_VALUE / 3_600_000L) * 60L;
+            intervalMinutes = Math.max(1L, Math.min(intervalMinutes, Long.MAX_VALUE / 60_000L));
             items.put(normalizedId, new ShopItem(id, material,
                 color(s.getString("name", id)),
                 s.getBoolean("sell.enabled", true), price, limited,
                 Math.max(0, s.getInt("stock", 0)),
                 Math.max(1, s.getInt("max-per-transaction", 64)),
                 limited && s.getBoolean("restock.enabled", false),
-                intervalHours,
+                intervalMinutes,
                 Math.max(0, s.getInt("restock.amount", s.getInt("stock", 0))), s.getInt("gui-slot", -1)));
         }
         if (removedLegacyCategories) {
@@ -315,8 +318,8 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
                 if (item.limited) {
                     sender.sendMessage(color("&7Остаток: &f" + item.stock));
                     sender.sendMessage(color("&7Автопополнение: " + (item.autoRestock ? "&aвключено" : "&cвыключено")));
-                    if (item.autoRestock) sender.sendMessage(color("&7Интервал: &f" + (item.restockIntervalMillis / 3600000L)
-                        + " ч. &8| &7Целевой запас: &f" + item.restockAmount));
+                    if (item.autoRestock) sender.sendMessage(color("&7Интервал: &f" + (item.restockIntervalMillis / 60000L)
+                        + " мин. &8| &7Целевой запас: &f" + item.restockAmount));
                 }
             }
             case "enable", "disable" -> {
@@ -1185,10 +1188,10 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         int stock;
         ShopItem(String id, Material material, String name, boolean enabled, double price,
                  boolean limited, int stock, int maxPerTransaction, boolean autoRestock,
-                 long intervalHours, int restockAmount, int guiSlot) {
+                 long intervalMinutes, int restockAmount, int guiSlot) {
             this.id=id; this.material=material; this.name=name; this.enabled=enabled;
             this.price=price; this.limited=limited; this.stock=stock; this.maxPerTransaction=maxPerTransaction;
-            this.autoRestock=autoRestock; this.restockIntervalMillis=intervalHours * 60L * 60L * 1000L;
+            this.autoRestock=autoRestock; this.restockIntervalMillis=intervalMinutes * 60L * 1000L;
             this.restockAmount=restockAmount; this.guiSlot=guiSlot;
         }
         boolean autoRestock;

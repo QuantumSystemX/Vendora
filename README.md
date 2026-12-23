@@ -77,9 +77,19 @@ The `vendora.admin` permission defaults to server operators.
 
 Vendora creates these files in `plugins/Vendora/`:
 
-- `config.yml` — GUI title, currency symbol, optional filler material, and player-facing messages. The GUI layout is fixed at 6 rows.
+- `config.yml` — GUI title, currency symbol, optional filler material, player-facing messages, and the global automatic-restock interval in minutes. The GUI layout is fixed at 6 rows.
 - `items.yml` — item definitions, prices, types, stock, restock settings, and transaction limits.
 - `restock-data.yml` — saved automatic-restock schedule timestamps.
+
+### Global restock setting in `config.yml`
+
+```yaml
+settings:
+  restock:
+    interval-minutes: 1440 # 24 hours
+```
+
+An individual LIMITED item can override this value with `restock.interval-minutes` in `items.yml`.
 
 ### Example `items.yml`
 
@@ -104,7 +114,6 @@ items:
     stock: 32
     restock:
       enabled: true
-      interval-minutes: 1440
       amount: 32
     max-per-transaction: 16
 ```
@@ -120,7 +129,7 @@ items:
 | `sell.price` | Money paid per item |
 | `stock` | Remaining stock for LIMITED items |
 | `restock.enabled` | Enable automatic restocking for a LIMITED item |
-| `restock.interval-minutes` | Time between automatic restocks, in minutes |
+| `restock.interval-minutes` | Optional per-item override for the global interval in `config.yml`, in minutes |
 | `restock.amount` | Stock value set at each automatic restock |
 | `max-per-transaction` | Maximum amount accepted in one transaction |
 | `gui-slot` | Optional GUI slot; `-1` or omitted uses automatic placement |
@@ -229,9 +238,19 @@ The packaged JAR is created in Maven's `target/` directory.
 
 Vendora создаёт файлы в `plugins/Vendora/`:
 
-- `config.yml` — заголовок GUI, символ валюты, необязательный материал заполнителя и сообщения игрокам. Размер GUI фиксирован: 6 рядов.
+- `config.yml` — заголовок GUI, символ валюты, необязательный материал заполнителя, сообщения игрокам и глобальный интервал автопополнения в минутах. Размер GUI фиксирован: 6 рядов.
 - `items.yml` — товары, цены, типы, остатки, пополнение и лимиты операций.
 - `restock-data.yml` — сохранённое расписание автоматического пополнения.
+
+### Глобальная настройка пополнения в `config.yml`
+
+```yaml
+settings:
+  restock:
+    interval-minutes: 1440 # 24 часа
+```
+
+Для отдельного товара LIMITED это значение можно переопределить параметром `restock.interval-minutes` в `items.yml`.
 
 ### Пример `items.yml`
 
@@ -272,7 +291,7 @@ items:
 | `sell.price` | Сколько денег выдаётся за один предмет |
 | `stock` | Остаток товара типа LIMITED |
 | `restock.enabled` | Включить автопополнение товара LIMITED |
-| `restock.interval-minutes` | Интервал между пополнениями в минутах |
+| `restock.interval-minutes` | Необязательное переопределение глобального интервала из `config.yml`, в минутах |
 | `restock.amount` | Остаток, который устанавливается при пополнении |
 | `max-per-transaction` | Максимальное количество предметов за одну операцию |
 | `gui-slot` | Необязательный слот в GUI; `-1` или отсутствие параметра включает автоматическое размещение |

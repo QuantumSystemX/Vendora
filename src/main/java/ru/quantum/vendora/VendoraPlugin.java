@@ -92,9 +92,12 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
                 continue;
             }
             loadedMaterials.add(material);
+            long defaultIntervalMinutes = Math.max(1L, getConfig().getLong("settings.restock.interval-minutes", 1440L));
             long intervalMinutes = s.contains("restock.interval-minutes")
                 ? s.getLong("restock.interval-minutes")
-                : Math.min(s.getLong("restock.interval-hours", 24L), Long.MAX_VALUE / 3_600_000L) * 60L;
+                : s.contains("restock.interval-hours")
+                    ? Math.min(s.getLong("restock.interval-hours", 24L), Long.MAX_VALUE / 3_600_000L) * 60L
+                    : defaultIntervalMinutes;
             intervalMinutes = Math.max(1L, Math.min(intervalMinutes, Long.MAX_VALUE / 60_000L));
             items.put(normalizedId, new ShopItem(id, material,
                 color(s.getString("name", id)),
@@ -529,7 +532,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         if (limited) {
             yaml.set(itemPath + ".stock", stock);
             yaml.set(itemPath + ".restock.enabled", false);
-            yaml.set(itemPath + ".restock.interval-hours", 24);
+            yaml.set(itemPath + ".restock.interval-minutes", Math.max(1L, getConfig().getLong("settings.restock.interval-minutes", 1440L)));
             yaml.set(itemPath + ".restock.amount", Math.max(1, stock));
         }
 

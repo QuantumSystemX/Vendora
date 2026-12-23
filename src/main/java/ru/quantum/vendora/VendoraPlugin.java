@@ -381,10 +381,12 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
             return;
         }
 
+        Object removedConfig = yaml.get(itemPath);
         yaml.set(itemPath, null);
         try {
             yaml.save(file);
         } catch (IOException e) {
+            yaml.set(itemPath, removedConfig);
             getLogger().severe("Could not remove item " + item.id + ": " + e.getMessage());
             sender.sendMessage(color("&cНе удалось сохранить items.yml. Товар не удалён из памяти."));
             return;
@@ -502,6 +504,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         try {
             yaml.save(file);
         } catch (IOException e) {
+            yaml.set(itemPath, null);
             getLogger().severe("Could not save new item " + id + ": " + e.getMessage());
             sender.sendMessage(color("&cНе удалось сохранить товар в items.yml. Проверь консоль сервера."));
             return;

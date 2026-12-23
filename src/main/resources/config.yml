@@ -1,4 +1,8 @@
 settings:
+  restock:
+    # Global default interval for LIMITED item restocking, in minutes.
+    # An item-level restock.interval-minutes value in items.yml overrides this setting.
+    interval-minutes: 1440
   title: "&8Скупщик предметов"
   currency-symbol: "$"
   filler:

@@ -27,6 +27,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
     private String prefix;
     private File restockDataFile;
     private YamlConfiguration restockData;
+    private YamlConfiguration itemsConfig;
 
     @Override public void onEnable() {
         saveDefaultConfig();
@@ -56,6 +57,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         restockData = YamlConfiguration.loadConfiguration(restockDataFile);
         File file = new File(getDataFolder(), "items.yml");
         YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
+        itemsConfig = yaml;
         ConfigurationSection section = yaml.getConfigurationSection("items");
         if (section == null) return;
         boolean removedLegacyCategories = false;
@@ -115,16 +117,28 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         long now = System.currentTimeMillis();
         boolean changed = false;
         for (ShopItem item : items.values()) {
-            if (!item.limited || !item.autoRestock) continue;
+            if (!item.limited || !item.autoRestock) {
+                String nextKey = "next." + item.id;
+                String intervalKey = "interval." + item.id;
+                if (restockData.contains(nextKey) || restockData.contains(intervalKey)) {
+                    restockData.set(nextKey, null);
+                    restockData.set(intervalKey, null);
+                    changed = true;
+                }
+                continue;
+            }
             String key = "next." + item.id;
+            String intervalKey = "interval." + item.id;
             long next = restockData.getLong(key, 0L);
-            if (next <= 0L) {
-                restockData.set(key, now + item.restockIntervalMillis);
+            long savedInterval = restockData.getLong(intervalKey, -1L);
+            if (next <= 0L || savedInterval != item.restockIntervalMillis) {
+                restockData.set(key, nextRestockAt(now, item.restockIntervalMillis));
+                restockData.set(intervalKey, item.restockIntervalMillis);
                 changed = true;
             } else if (now >= next) {
                 item.stock = item.restockAmount;
                 saveItem(item, "stock", item.stock);
-                restockData.set(key, now + item.restockIntervalMillis);
+                restockData.set(key, nextRestockAt(now, item.restockIntervalMillis));
                 changed = true;
                 getLogger().info("Automatically restocked " + item.id + " to " + item.stock + ".");
             }
@@ -140,15 +154,25 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
             if (!item.limited || !item.autoRestock) continue;
             String key = "next." + item.id;
             long next = restockData.getLong(key, 0L);
-            if (next <= 0L) { restockData.set(key, now + item.restockIntervalMillis); changed = true; continue; }
+            if (next <= 0L) {
+                restockData.set(key, nextRestockAt(now, item.restockIntervalMillis));
+                restockData.set("interval." + item.id, item.restockIntervalMillis);
+                changed = true;
+                continue;
+            }
             if (now < next) continue;
             item.stock = item.restockAmount;
             saveItem(item, "stock", item.stock);
-            restockData.set(key, now + item.restockIntervalMillis);
+            restockData.set(key, nextRestockAt(now, item.restockIntervalMillis));
+            restockData.set("interval." + item.id, item.restockIntervalMillis);
             changed = true;
             getLogger().info("Automatically restocked " + item.id + " to " + item.stock + ".");
         }
         if (changed) saveRestockData();
+    }
+
+    private long nextRestockAt(long now, long intervalMillis) {
+        return intervalMillis > Long.MAX_VALUE - now ? Long.MAX_VALUE : now + intervalMillis;
     }
 
     private void saveRestockData() {
@@ -161,12 +185,16 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         if (restockData == null) return;
         String key = "next." + item.id;
         if (item.limited && item.autoRestock) {
-            if (restockData.getLong(key, 0L) <= 0L) {
-                restockData.set(key, System.currentTimeMillis() + item.restockIntervalMillis);
+            long now = System.currentTimeMillis();
+            long savedInterval = restockData.getLong("interval." + item.id, -1L);
+            if (restockData.getLong(key, 0L) <= 0L || savedInterval != item.restockIntervalMillis) {
+                restockData.set(key, nextRestockAt(now, item.restockIntervalMillis));
+                restockData.set("interval." + item.id, item.restockIntervalMillis);
                 saveRestockData();
             }
         } else {
             restockData.set(key, null);
+            restockData.set("interval." + item.id, null);
             saveRestockData();
         }
     }
@@ -345,7 +373,8 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         }
 
         File file = new File(getDataFolder(), "items.yml");
-        YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
+        YamlConfiguration yaml = itemsConfig;
+        if (yaml == null) { sender.sendMessage(color("&cКонфигурация товаров не загружена.")); return; }
         String itemPath = "items." + item.id;
         if (!yaml.contains(itemPath)) {
             sender.sendMessage(color("&cЗапись товара не найдена в items.yml. Перезагрузи Vendora и проверь файл."));
@@ -364,6 +393,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         items.remove(id);
         if (restockData != null) {
             restockData.set("next." + item.id, null);
+            restockData.set("interval." + item.id, null);
             saveRestockData();
         }
 
@@ -447,7 +477,8 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         }
 
         File file = new File(getDataFolder(), "items.yml");
-        YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
+        YamlConfiguration yaml = itemsConfig;
+        if (yaml == null) { sender.sendMessage(color("&cКонфигурация товаров не загружена.")); return; }
         String itemPath = "items." + id;
         if (yaml.contains(itemPath)) {
             sender.sendMessage(color("&cID &f" + id + " &cуже занят в items.yml. Проверь конфигурацию."));
@@ -567,12 +598,16 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
 
     private boolean saveItem(ShopItem item, String path, Object value) {
         File file = new File(getDataFolder(), "items.yml");
-        YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
-        yaml.set("items." + item.id + "." + path, value);
+        YamlConfiguration yaml = itemsConfig;
+        if (yaml == null) return false;
+        String configPath = "items." + item.id + "." + path;
+        Object previous = yaml.get(configPath);
+        yaml.set(configPath, value);
         try {
             yaml.save(file);
             return true;
         } catch (IOException e) {
+            yaml.set(configPath, previous);
             getLogger().severe("Could not save items.yml: " + e.getMessage());
             return false;
         }
@@ -943,7 +978,8 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
 
     private void persistItem(ShopItem item) {
         File file = new File(getDataFolder(), "items.yml");
-        YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
+        YamlConfiguration yaml = itemsConfig;
+        if (yaml == null) return;
         String p = "items." + item.id;
         yaml.set(p + ".name", item.name);
         yaml.set(p + ".sell.enabled", item.enabled);

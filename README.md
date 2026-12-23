@@ -104,7 +104,6 @@ items:
     stock: 32
     restock:
       enabled: true
-      interval-hours: 24
       amount: 32
     max-per-transaction: 16
 ```
@@ -120,7 +119,7 @@ items:
 | `sell.price` | Money paid per item |
 | `stock` | Remaining stock for LIMITED items |
 | `restock.enabled` | Enable automatic restocking for a LIMITED item |
-| `restock.interval-hours` | Time between automatic restocks |
+| `restock.interval-minutes` | Automatic restock interval for this item, in minutes |
 | `restock.amount` | Stock value set at each automatic restock |
 | `max-per-transaction` | Maximum amount accepted in one transaction |
 | `gui-slot` | Optional GUI slot; `-1` or omitted uses automatic placement |
@@ -256,7 +255,7 @@ items:
     stock: 32
     restock:
       enabled: true
-      interval-hours: 24
+      interval-minutes: 1440
       amount: 32
     max-per-transaction: 16
 ```
@@ -272,7 +271,7 @@ items:
 | `sell.price` | Сколько денег выдаётся за один предмет |
 | `stock` | Остаток товара типа LIMITED |
 | `restock.enabled` | Включить автопополнение товара LIMITED |
-| `restock.interval-hours` | Интервал между пополнениями |
+| `restock.interval-minutes` | Интервал автопополнения этого товара в минутах |
 | `restock.amount` | Остаток, который устанавливается при пополнении |
 | `max-per-transaction` | Максимальное количество предметов за одну операцию |
 | `gui-slot` | Необязательный слот в GUI; `-1` или отсутствие параметра включает автоматическое размещение |

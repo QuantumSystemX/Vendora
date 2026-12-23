@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - "feature/**"
+      - "fix/**"
       - "release/**"
     tags:
       - "v*"
@@ -28,6 +29,11 @@ jobs:
           cache: maven
       - name: Build and verify with Maven
         run: mvn --batch-mode clean verify
+      - name: Verify plugin descriptor
+        run: |
+          test -f src/main/resources/plugin.yml
+          grep -Fqx 'name: Vendora' src/main/resources/plugin.yml
+          grep -Fqx 'main: ru.quantum.vendora.VendoraPlugin' src/main/resources/plugin.yml
       - name: Upload Vendora JAR
         uses: actions/upload-artifact@v4
         with:

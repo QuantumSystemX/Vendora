@@ -32,34 +32,8 @@ jobs:
       - name: Verify plugin descriptor
         run: |
           test -f src/main/resources/plugin.yml
-          grep -q '^name: Vendora
-        uses: actions/upload-artifact@v4
-        with:
-          name: Vendora-JAR
-          path: target/Vendora-*.jar
-          if-no-files-found: error
-          retention-days: 14
-      - name: Attach JAR to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: target/Vendora-*.jar
-          generate_release_notes: true
- src/main/resources/plugin.yml
-          grep -q '^main: ru.quantum.vendora.VendoraPlugin
-        uses: actions/upload-artifact@v4
-        with:
-          name: Vendora-JAR
-          path: target/Vendora-*.jar
-          if-no-files-found: error
-          retention-days: 14
-      - name: Attach JAR to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: target/Vendora-*.jar
-          generate_release_notes: true
- src/main/resources/plugin.yml
+          grep -Fqx 'name: Vendora' src/main/resources/plugin.yml
+          grep -Fqx 'main: ru.quantum.vendora.VendoraPlugin' src/main/resources/plugin.yml
       - name: Upload Vendora JAR
         uses: actions/upload-artifact@v4
         with:

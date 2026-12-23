@@ -61,6 +61,7 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
         ConfigurationSection section = yaml.getConfigurationSection("items");
         if (section == null) return;
         boolean removedLegacyCategories = false;
+        boolean migratedRestockIntervals = false;
         Set<Material> loadedMaterials = EnumSet.noneOf(Material.class);
         for (String id : section.getKeys(false)) {
             ConfigurationSection s = section.getConfigurationSection(id);
@@ -96,6 +97,11 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
                 ? s.getLong("restock.interval-minutes")
                 : Math.min(s.getLong("restock.interval-hours", 24L), Long.MAX_VALUE / 3_600_000L) * 60L;
             intervalMinutes = Math.max(1L, Math.min(intervalMinutes, Long.MAX_VALUE / 60_000L));
+            if (limited && !s.contains("restock.interval-minutes")) {
+                s.set("restock.interval-minutes", intervalMinutes);
+                s.set("restock.interval-hours", null);
+                migratedRestockIntervals = true;
+            }
             items.put(normalizedId, new ShopItem(id, material,
                 color(s.getString("name", id)),
                 s.getBoolean("sell.enabled", true), price, limited,
@@ -105,12 +111,13 @@ public final class VendoraPlugin extends JavaPlugin implements Listener, Command
                 intervalMinutes,
                 Math.max(0, s.getInt("restock.amount", s.getInt("stock", 0))), s.getInt("gui-slot", -1)));
         }
-        if (removedLegacyCategories) {
+        if (removedLegacyCategories || migratedRestockIntervals) {
             try {
                 yaml.save(file);
-                getLogger().info("Removed obsolete category fields from items.yml.");
+                if (removedLegacyCategories) getLogger().info("Removed obsolete category fields from items.yml.");
+                if (migratedRestockIntervals) getLogger().info("Migrated LIMITED item restock intervals to interval-minutes in items.yml.");
             } catch (IOException e) {
-                getLogger().warning("Could not clean obsolete category fields: " + e.getMessage());
+                getLogger().warning("Could not update items.yml: " + e.getMessage());
             }
         }
         initializeRestockSchedules();

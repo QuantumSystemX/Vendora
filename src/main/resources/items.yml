@@ -18,7 +18,6 @@ items:
     stock: 32
     restock:
       enabled: true
-      interval-minutes: 1440
       amount: 32
     max-per-transaction: 16
 
@@ -32,6 +31,5 @@ items:
     stock: 12
     restock:
       enabled: true
-      interval-minutes: 1440
       amount: 12
     max-per-transaction: 8
